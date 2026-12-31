@@ -1,0 +1,51 @@
+# Source-of-truth folder (local only)
+sot/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Signing material
+*.pfx
+*.p12
+*.snk
+*.cer
+*.key
+*.crt
+
+# Local build output
+node_modules/
+dist/
+build/
+out/
+target/
+src-tauri/target/
+src-tauri/gen/
+.vite/
+coverage/
+*.exe
+*.msi
+*.zip
+*.log
+
+# Diagnostic bundles
+*.zip
+diagnostic-bundle/
+diagnostics/
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editor folders
+.vscode/
+.idea/
+*.swp
+
+# Personal config
+*.local
+*.local.*
+local.conf
+personal/
