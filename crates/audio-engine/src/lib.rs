@@ -7,7 +7,10 @@ pub mod backend;
 pub mod error;
 #[cfg(windows)]
 pub mod hotplug;
+pub mod journal;
+pub mod log;
 pub mod model;
+pub mod recovery;
 pub mod routing;
 pub mod system;
 

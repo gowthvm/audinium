@@ -1,12 +1,14 @@
 //! Route manager: applies routes through the backend and tracks their state.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::backend::{Backend, BackendCapabilities};
 use crate::error::{Error, Result};
+use crate::journal::JournalSession;
 use crate::model::{AppIdentity, RouteConfig, RouteState};
 
 /// Route manager configuration.
@@ -93,6 +95,8 @@ pub struct RouteManager {
     backend: Arc<dyn Backend>,
     state: Mutex<ManagerState>,
     config: Mutex<RouteManagerConfig>,
+    journal: Option<JournalSession>,
+    safe_mode: AtomicBool,
 }
 
 impl RouteManager {
@@ -104,7 +108,49 @@ impl RouteManager {
                 routes: HashMap::new(),
             }),
             config: Mutex::new(config),
+            journal: None,
+            safe_mode: AtomicBool::new(false),
         }
+    }
+
+    /// Attach a write-ahead journal session.
+    pub fn with_journal(mut self, journal: JournalSession) -> Self {
+        self.journal = Some(journal);
+        self
+    }
+
+    /// Enable or disable safe mode (routing disabled while true).
+    pub fn set_safe_mode(&self, enabled: bool) {
+        self.safe_mode.store(enabled, Ordering::SeqCst);
+    }
+
+    /// True when safe mode is active.
+    pub fn is_safe_mode(&self) -> bool {
+        self.safe_mode.load(Ordering::SeqCst)
+    }
+
+    /// Underlying backend handle (for shared recovery functions).
+    pub fn backend(&self) -> &Arc<dyn Backend> {
+        &self.backend
+    }
+
+    fn journal_change(
+        &self,
+        app: &AppIdentity,
+        prior: Option<String>,
+        intended: &str,
+    ) -> Result<()> {
+        if let Some(journal) = &self.journal {
+            journal.record_route_change(app, prior, intended)?;
+        }
+        Ok(())
+    }
+
+    fn journal_cleared(&self, app: &AppIdentity, prior: Option<String>) -> Result<()> {
+        if let Some(journal) = &self.journal {
+            journal.record_route_cleared(app, prior)?;
+        }
+        Ok(())
     }
 
     /// Active backend capabilities.
@@ -174,6 +220,9 @@ impl RouteManager {
         config: RouteConfig,
         extra_device_ids: &[String],
     ) -> Result<RouteState> {
+        if self.safe_mode.load(Ordering::SeqCst) {
+            return Err(Error::SafeMode("routing is disabled in safe mode".into()));
+        }
         if !extra_device_ids.is_empty() && !self.backend.supports_fan_out() {
             return Err(Error::NotSupportedByBackend("fan-out"));
         }
@@ -197,6 +246,12 @@ impl RouteManager {
                 .unwrap_or(None),
         };
 
+        let prior_for_journal = state
+            .routes
+            .get(&key)
+            .and_then(|route| route.current_device_id.clone())
+            .or_else(|| original.clone());
+        self.journal_change(&config.app, prior_for_journal, &config.device_id)?;
         self.backend
             .set_app_output_device(&config.app, &config.device_id)?;
         for extra in extra_device_ids {
@@ -236,6 +291,8 @@ impl RouteManager {
         let key = app.key();
         let mut state = self.lock_state()?;
         if let Some(existing) = state.routes.remove(&key) {
+            let prior = existing.current_device_id.clone();
+            self.journal_cleared(app, prior)?;
             match self.backend.clear_app_output_device(app) {
                 Ok(()) => Ok(()),
                 Err(Error::SessionNotFound(_)) => Ok(()),
@@ -313,6 +370,16 @@ impl RouteManager {
             let executable = route.config.app.executable.clone();
             match fallback.as_deref() {
                 Some(fallback_id) => {
+                    let prior = route.current_device_id.clone();
+                    if let Err(error) = self.journal_change(&route.config.app, prior, fallback_id) {
+                        route.current_device_id = None;
+                        route.active = false;
+                        events.push(RouteEvent::Failed {
+                            executable,
+                            message: error.to_string(),
+                        });
+                        continue;
+                    }
                     match self
                         .backend
                         .set_app_output_device(&route.config.app, fallback_id)
@@ -337,6 +404,8 @@ impl RouteManager {
                     }
                 }
                 None => {
+                    let prior = route.current_device_id.clone();
+                    let _ = self.journal_cleared(&route.config.app, prior);
                     let _ = self.backend.clear_app_output_device(&route.config.app);
                     route.current_device_id = None;
                     route.active = false;
@@ -372,6 +441,14 @@ impl RouteManager {
             };
             let executable = route.config.app.executable.clone();
             let target = route.config.device_id.clone();
+            let prior = route.current_device_id.clone();
+            if let Err(error) = self.journal_change(&route.config.app, prior, &target) {
+                events.push(RouteEvent::Failed {
+                    executable,
+                    message: error.to_string(),
+                });
+                continue;
+            }
             match self
                 .backend
                 .set_app_output_device(&route.config.app, &target)
@@ -402,6 +479,7 @@ impl RouteManager {
         let state = self.lock_state()?;
         let mut count = 0;
         for route in state.routes.values() {
+            let _ = self.journal_cleared(&route.config.app, route.current_device_id.clone());
             if self
                 .backend
                 .clear_app_output_device(&route.config.app)

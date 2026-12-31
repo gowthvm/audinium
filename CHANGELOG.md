@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- Crash safety: a write-ahead journal, a watchdog process, panic restore (hotkey and tray), a safe-mode banner, and startup recovery.
 - Routing core: multiple apps to devices, device hot-plug fallback and restore, and per-route latency reporting.
 - App shell with navigation for Apps, Devices, Profiles, Diagnostics, and Settings.
 - Dark and light themes that follow the Windows app theme, with a manual override.

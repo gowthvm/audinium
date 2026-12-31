@@ -22,6 +22,8 @@
   let override = $state<ThemeOverride>('system');
   let systemTheme = $state<Theme>('dark');
   let reducedMotion = $state(false);
+  let safeMode = $state(false);
+  let clearingSafeMode = $state(false);
 
   const pages = {
     apps: AppsPage,
@@ -40,6 +42,22 @@
       applyDocumentAppearance(theme, reducedMotion);
     }
   });
+
+  async function clearSafeMode(): Promise<void> {
+    clearingSafeMode = true;
+    try {
+      const hasTauri =
+        typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !==
+        'undefined';
+      if (hasTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('clear_safe_mode_state');
+      }
+      safeMode = false;
+    } finally {
+      clearingSafeMode = false;
+    }
+  }
 
   function cycleTheme(): void {
     override = nextThemeOverride(override);
@@ -61,6 +79,17 @@
     }
 
     let cancelled = false;
+    const hasTauri =
+      typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !==
+      'undefined';
+    if (hasTauri) {
+      import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke<{ safe_mode: boolean }>('get_startup_state'))
+        .then((state) => {
+          if (!cancelled) safeMode = state.safe_mode;
+        })
+        .catch(() => undefined);
+    }
     readSystemAppearance().then((appearance) => {
       if (cancelled) return;
       systemTheme = appearance.theme;
@@ -89,6 +118,14 @@
 <div class="shell">
   <Nav bind:section />
   <main class="content">
+    {#if safeMode}
+      <div class="banner" role="alert">
+        <span>Safe mode is active. Routing is disabled after repeated abnormal exits.</span>
+        <button class="banner-button" onclick={clearSafeMode} disabled={clearingSafeMode}>
+          Clear safe mode
+        </button>
+      </div>
+    {/if}
     {#key section}
       <div class="page">
         <Page />
@@ -124,6 +161,30 @@
 
   .page {
     animation: page-in var(--motion-medium) both;
+  }
+
+  .banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin-bottom: var(--space-5);
+    padding: var(--space-3) var(--space-4);
+    border: var(--rule-width) solid var(--danger);
+    font-size: var(--text-sm);
+    color: var(--ink-primary);
+  }
+
+  .banner-button {
+    padding: var(--space-1) var(--space-3);
+    border: var(--rule-width) solid var(--rule);
+    color: var(--ink-primary);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .banner-button:hover {
+    border-color: var(--ink-primary);
   }
 
   .statusbar {

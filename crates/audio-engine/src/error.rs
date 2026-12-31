@@ -26,6 +26,9 @@ pub enum Error {
     /// Invalid or unreadable configuration.
     #[error("config error: {0}")]
     Config(String),
+    /// Routing is disabled because safe mode is active.
+    #[error("safe mode: {0}")]
+    SafeMode(String),
 }
 
 /// Result type used by the audio engine.
