@@ -1,60 +1,131 @@
 # Audinium
 
-Audinium is an open-source Windows desktop utility that routes each app's audio
-to the output device you choose, and recovers audio routing after crashes.
-
-> **Project status:** early development. Features listed below are being built.
-> Anything not marked as available is not yet shipped.
-
-## What Audinium does
-
-- Sends each app's sound to a chosen output device.
-- Recovers routing after an unexpected exit: on next launch, apps go back to
-  their previous output device.
-- Keeps the routing journal on disk, written before changes are applied.
+Audinium is an open-source Windows desktop utility that routes each app's audio to the output device you choose. It saves your routes, re-binds them when apps start, and recovers audio routing safely after a crash or forced exit.
 
 ## Requirements
 
 - Windows 10 version 2004 or later, or Windows 11, x64.
-- WebView2 Runtime (included with Windows 11 and current Windows 10).
-- Building from source: Rust (stable, MSVC toolchain), Node.js 20+, and the
-  Visual Studio C++ Build Tools.
+- At least two output devices for routing away from the system default.
+- Administrator rights are not required for normal use. Installing the per-user app does not need elevation.
 
 ## Installation
 
-Installer and portable builds are produced by the release workflow. Unsigned
-builds can show a SmartScreen warning. Check the release notes for the signing
-status of each build.
+Download the latest release from [GitHub Releases](https://github.com/gowthvm/audinium/releases) and run either:
+
+- **Installer (`Audinium_*_x64-setup.exe`)**: installs Audinium and the watchdog binary. Uninstall restores default audio routing before removing files.
+- **Portable zip (`audinium-portable-x64.zip`)**: extract `audinium.exe` and `audinium-watchdog.exe` into one folder and run `audinium.exe`.
+
+**SmartScreen notice:** builds are unsigned unless a signing certificate is configured. Windows SmartScreen can show a warning on unsigned builds. Release notes state whether a build is unsigned. Verify the SHA-256 checksum against the published `SHA256SUMS.txt`.
+
+> Hardware verification status: v1.0 code and test suites pass, but audible routing, hot-plug, watchdog restore on real devices, and installer testing on a clean VM are pending human verification. See the release notes.
+
+## First-run setup
+
+1. Start Audinium. It has no account and no network access.
+2. Open the **Apps** view. Running apps with audio sessions are listed.
+3. Pick an output device for an app, or switch to **Node graph** and drag an app onto a device.
+4. Open **Settings** to choose the backend, hotkeys, notifications, call mode, and start-with-Windows.
+
+## Usage
+
+- **Apps** (default view): flat list of active apps with current device, route control, and live level meter. Each row shows a status bar only while audio flows to a non-default device.
+- **Node graph**: apps on the left, devices on the right. Drag an app onto a device to create a route.
+- **Command palette**: press `Ctrl+K`. Every view and action is reachable from it.
+- **Panic restore**: `Ctrl+Alt+Shift+R` or the tray item "Panic restore" resets every app to the system default.
+- **Safe mode**: after three abnormal exits in a row, routing is disabled at launch and a banner offers "Clear safe mode".
+- **Diagnostics**: log viewer, diagnostic bundle review and save, per-route latency, health check, and an untested-Windows-build warning.
+- **Profiles**: named sets of routes and settings. Switch in one action, on device connect, on a set of running apps, or on a schedule.
+- **Call mode**: detects Zoom, Teams, Discord, and browser audio sessions (Google Meet is detected as an active browser session, not by tab title). Routes the call app to a configured headset and lowers or mutes other apps until the call ends.
+
+## Configuration summary
+
+Config is human-readable JSON at `%LOCALAPPDATA%\Audinium\config.json`. Profiles live in `%LOCALAPPDATA%\Audinium\profiles\<name>.json`. The journal is in `%LOCALAPPDATA%\Audinium\journal\journal.jsonl` and the event log in `%LOCALAPPDATA%\Audinium\logs\audinium.log`.
+
+Key settings: `theme`, `backend` (`capture_render` default, `policy_config` alternative), `safe_mode_threshold` (default 3), `log_retention_days` (default 14), `start_with_windows` (default false), `hotkeys`, `notifications`, `tray`, `call_mode`, `routes`, `profiles`, `schedules`.
+
+Use `audinium config show`, `export`, `import`, or `reset` for the full file.
+
+## CLI summary
+
+`audinium.exe` works as a CLI when given arguments:
+
+```
+audinium list all --json
+audinium route spotify.exe "USB Headset"
+audinium unroute spotify.exe
+audinium profile create Gaming
+audinium profile switch Gaming
+audinium panic
+audinium status --json
+audinium config export C:\Temp\audinium.json
+```
+
+Exit codes: 0 success, 1 error, 2 usage error. `--data-dir` chooses a different config folder, `--backend` overrides the backend.
 
 ## Building from source
 
-```text
+Requires Node.js 20+, Rust stable (MSVC toolchain), and the WebView2 runtime.
+
+```
 npm install
-npm run build
-cargo build --release -p audinium
+cargo build --workspace --release
+node scripts/prepare-sidecar.mjs
+npx tauri build --bundles nsis
 ```
 
-To run the development app:
+Run tests:
 
-```text
-npm run dev
-cargo tauri dev
+```
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+npm run lint && npm run check && npm test && npm run build
+node scripts/check-i18n.mjs
+```
+
+Crash injection suite (500 iterations):
+
+```
+cargo run --release --manifest-path tests/crash_injection/Cargo.toml --bin crash-harness -- --iterations 500
 ```
 
 ## Supported Windows builds
 
-The tested Windows builds are listed in `src-tauri/resources/tested-builds.json`.
-A build that is not listed triggers a warning in the app.
+Target: Windows 10 2004+ and Windows 11, x64. The app shows a warning when the current Windows build is not on the tested-builds list (`src-tauri/resources/tested-builds.json`). The list is updated only after a human hardware test passes; see the release notes for the current state.
 
-## Configuration and CLI
+## Known limitations
 
-Configuration is stored as a human-readable JSON file in the local app data
-folder. The CLI reference is documented in `docs/`.
+- The per-app endpoint backend (`policy_config`) uses an undocumented Windows API. It can change in any Windows update. The default backend is capture-and-re-render (`capture_render`).
+- Capture-and-re-render adds latency (measured and logged per route). Audible output and real latency are pending human verification.
+- Fan-out (one app to several devices) returns a typed error unless the backend supports it.
+- Google Meet call detection uses the browser's active audio session, not the tab title.
+- Start with Windows uses the current user's Run registry key.
+- v1.0 makes no network calls; updates are off and the update client is behind a feature flag that is off by default.
+
+## Troubleshooting
+
+- **No devices listed**: check that Windows has an active output device and restart Audinium.
+- **Route fails**: open Diagnostics and check the log. Run the health check; the failing step is named.
+- **Safe mode banner**: open Diagnostics to review the recovery log, then click "Clear safe mode".
+- **Audio routed but silent**: this build is pending hardware verification of the capture backend. Check the log for backend errors and try `--backend policy_config` to compare.
+- **App crashed**: the watchdog restores apps to the default device. The next start shows recovery entries in the log.
+
+## FAQ
+
+**Does Audinium collect data?** No. v1.0 makes no network calls. Logs and diagnostic bundles stay local; bundles are redacted and reviewed before saving.
+
+**Does it need admin rights?** Not for normal use. The Start with Windows option writes only the current user's Run key.
+
+**Which backend is used?** Capture-and-re-render by default. The per-app endpoint backend is selectable by config or `AUDINIUM_BACKEND=policy_config`.
+
+**Is it signed?** Only when a signing certificate is configured. Otherwise builds are unsigned and SmartScreen can warn.
+
+**Why does Windows show an untested build warning?** The tested-builds list only contains builds that passed a human test.
 
 ## License
 
-Audinium is licensed under the MIT License. See `LICENSE`.
+MIT. See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Contributing
 
-See `CONTRIBUTING.md`.
+See [CONTRIBUTING.md](CONTRIBUTING.md).

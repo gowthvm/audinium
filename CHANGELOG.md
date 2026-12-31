@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.0 — 2026-12-31
+
+First release of Audinium.
+
+### Highlights
+
+- Per-app audio routing to any output device, with saved routes keyed by app identity and automatic re-binding when apps start.
+- Crash safety: every routing change is written to a journal before it is applied. Startup recovery, a watchdog process, panic restore (hotkey and tray), and safe mode after repeated abnormal exits.
+- Profiles with automatic and scheduled switching, and call mode with pluggable detection rules for Zoom, Teams, Discord, and browser meetings.
+- Apps list, drag-and-drop node graph, command palette (Ctrl+K), tray menu, rebindable hotkeys, and notifications.
+- Audio processing: 10-band parametric EQ, limiter, presets, Equalizer APO/AutoEq import and export, and A/B bypass.
+- Diagnostics: log viewer, redacted diagnostic bundle shown for review before saving, per-route latency, health check, and an untested-Windows-build warning.
+- Settings: theme, hotkeys, notifications, tray, backend, safe-mode threshold, log retention, start with Windows, and configuration export, import, and reset.
+- Command-line interface with JSON output for scripting.
+- NSIS installer and portable zip, SHA-256 checksums, and a tag-triggered release workflow.
+
+### Known limitations
+
+- The per-app endpoint backend uses an undocumented Windows API and can break in Windows updates. The default backend is capture-and-render (WASAPI process loopback).
+- Audible routing, hot-plug events, real latency, call mode with real apps, and the watchdog restoring real apps are pending human verification on hardware.
+- Google Meet call detection uses the browser audio session, not the tab title.
+- Fan-out to multiple devices needs a backend that supports it.
+- Windows 10 2004+ and Windows 11, x64 only.
+- Builds are unsigned unless a signing certificate is configured. Unsigned builds can show a SmartScreen warning.
+- The tested-Windows-builds list is updated only after a human hardware test passes; it may be empty at release.
+- No network calls: updates are off in v1.0.
+
 All notable changes to Audinium are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),

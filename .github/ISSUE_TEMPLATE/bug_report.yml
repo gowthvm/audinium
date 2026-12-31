@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a problem with Audinium
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include personal paths, user names, or secrets. Redact them.
+  - type: input
+    id: version
+    attributes:
+      label: Audinium version
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      placeholder: Windows 11 23H2, 10.0.22631
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options: [capture_render, policy_config, not sure]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines or diagnostic bundle notes
+      description: Redact user names and personal paths before pasting.
