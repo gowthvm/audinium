@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- Routing core: multiple apps to devices, device hot-plug fallback and restore, and per-route latency reporting.
 - App shell with navigation for Apps, Devices, Profiles, Diagnostics, and Settings.
 - Dark and light themes that follow the Windows app theme, with a manual override.
 - Reduced-motion mode that follows the Windows "Show animations" setting.

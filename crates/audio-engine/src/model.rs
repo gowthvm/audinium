@@ -186,6 +186,9 @@ pub struct RouteState {
     /// Measured or reported latency in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latency_ms: Option<f32>,
+    /// Extra devices used when a route fans out to more than one device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fan_out_device_ids: Vec<String>,
 }
 
 /// Backend selection.

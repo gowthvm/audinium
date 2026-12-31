@@ -5,12 +5,17 @@
 
 pub mod backend;
 pub mod error;
+#[cfg(windows)]
+pub mod hotplug;
 pub mod model;
+pub mod routing;
 pub mod system;
 
-pub use backend::{Backend, BackendHandle};
+pub use backend::{Backend, BackendCapabilities, BackendHandle};
 pub use error::{Error, Result};
+pub use hotplug::DeviceWatcher;
 pub use model::*;
+pub use routing::{RouteEvent, RouteManager, RouteManagerConfig};
 
 /// Engine crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
