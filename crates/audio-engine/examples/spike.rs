@@ -9,7 +9,7 @@
 use std::process::ExitCode;
 
 use audio_engine::backend::Backend;
-use audio_engine::model::{AppIdentity, BackendChoice};
+use audio_engine::model::AppIdentity;
 use audio_engine::{create_backend, Error};
 
 fn find_device(backend: &dyn Backend, query: &str) -> Result<String, Error> {
@@ -29,10 +29,7 @@ fn find_device(backend: &dyn Backend, query: &str) -> Result<String, Error> {
 
 fn run() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let choice = match std::env::var("AUDINIUM_BACKEND") {
-        Ok(value) => BackendChoice::parse(&value).unwrap_or(BackendChoice::PolicyConfig),
-        Err(_) => BackendChoice::PolicyConfig,
-    };
+    let choice = audio_engine::default_backend_choice();
     let backend = create_backend(choice)?;
     println!("backend: {}", backend.name());
 

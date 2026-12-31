@@ -421,3 +421,15 @@ pub fn find_pid_for_app(app: &AppIdentity) -> Result<u32> {
         .map(|s| s.pid)
         .ok_or_else(|| Error::SessionNotFound(app.executable.clone()))
 }
+
+/// Read the mute state of a process's first audio session.
+#[cfg(windows)]
+pub fn get_process_muted(pid: u32) -> Result<bool> {
+    let control = find_session_control(pid)?;
+    let simple: ISimpleAudioVolume = control
+        .cast()
+        .map_err(|e| Error::Platform(format!("ISimpleAudioVolume: {e}")))?;
+    let muted =
+        unsafe { simple.GetMute() }.map_err(|e| Error::Platform(format!("GetMute: {e}")))?;
+    Ok(muted.as_bool())
+}

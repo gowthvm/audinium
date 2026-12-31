@@ -8,12 +8,23 @@ pub mod error;
 pub mod model;
 pub mod system;
 
-pub use backend::Backend;
+pub use backend::{Backend, BackendHandle};
 pub use error::{Error, Result};
 pub use model::*;
 
 /// Engine crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Environment variable that selects the backend at startup.
+pub const BACKEND_ENV: &str = "AUDINIUM_BACKEND";
+
+/// Default backend choice for v1: capture-and-re-render (ADR 0002).
+pub fn default_backend_choice() -> BackendChoice {
+    std::env::var(BACKEND_ENV)
+        .ok()
+        .and_then(|value| BackendChoice::parse(&value))
+        .unwrap_or(BackendChoice::CaptureRender)
+}
 
 /// Create a backend for the given choice.
 pub fn create_backend(choice: BackendChoice) -> Result<Box<dyn Backend>> {
@@ -30,9 +41,20 @@ pub fn create_backend(choice: BackendChoice) -> Result<Box<dyn Backend>> {
                 ))
             }
         }
-        BackendChoice::CaptureRender => Err(Error::NotSupportedByBackend(
-            "capture_render backend is not available yet",
-        )),
+        BackendChoice::CaptureRender => {
+            #[cfg(windows)]
+            {
+                Ok(Box::new(
+                    backend::capture_render::CaptureRenderBackend::new()?,
+                ))
+            }
+            #[cfg(not(windows))]
+            {
+                Err(Error::Platform(
+                    "capture_render backend is only available on Windows".to_string(),
+                ))
+            }
+        }
     }
 }
 
@@ -43,5 +65,10 @@ mod tests {
     #[test]
     fn version_is_not_empty() {
         assert!(!VERSION.is_empty());
+    }
+
+    #[test]
+    fn default_backend_is_capture_render() {
+        assert_eq!(BackendChoice::default(), BackendChoice::CaptureRender);
     }
 }

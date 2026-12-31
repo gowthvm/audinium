@@ -1,14 +1,18 @@
 //! Backend trait and implementations. All calls to Windows audio endpoints go
 //! through this trait.
 
+#[cfg(windows)]
+pub mod capture_render;
 pub mod mock;
 #[cfg(windows)]
 pub mod policy_config;
 #[cfg(windows)]
 pub mod wasapi;
 
+use std::sync::RwLock;
+
 use crate::error::{Error, Result};
-use crate::model::{AppIdentity, AudioSession, DeviceInfo};
+use crate::model::{AppIdentity, AudioSession, BackendChoice, DeviceInfo};
 
 /// Capabilities reported by a backend.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -106,6 +110,56 @@ pub trait Backend: Send + Sync {
     }
 }
 
+/// Holds the active backend and allows switching it at runtime without
+/// restarting the process.
+pub struct BackendHandle {
+    current: RwLock<Box<dyn Backend>>,
+}
+
+impl BackendHandle {
+    /// Create a handle for a backend choice.
+    pub fn new(choice: BackendChoice) -> Result<Self> {
+        Ok(Self {
+            current: RwLock::new(crate::create_backend(choice)?),
+        })
+    }
+
+    /// Create a handle around an existing backend (tests, mock).
+    pub fn from_boxed(backend: Box<dyn Backend>) -> Self {
+        Self {
+            current: RwLock::new(backend),
+        }
+    }
+
+    /// Switch the active backend at runtime.
+    pub fn switch(&self, choice: BackendChoice) -> Result<()> {
+        let backend = crate::create_backend(choice)?;
+        let mut guard = self
+            .current
+            .write()
+            .map_err(|_| Error::Backend("backend lock poisoned".into()))?;
+        *guard = backend;
+        Ok(())
+    }
+
+    /// Name of the active backend.
+    pub fn name(&self) -> String {
+        self.current
+            .read()
+            .map(|guard| guard.name().to_string())
+            .unwrap_or_else(|_| "unknown".to_string())
+    }
+
+    /// Run an operation against the active backend.
+    pub fn with<T>(&self, op: impl FnOnce(&dyn Backend) -> Result<T>) -> Result<T> {
+        let guard = self
+            .current
+            .read()
+            .map_err(|_| Error::Backend("backend lock poisoned".into()))?;
+        op(guard.as_ref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::mock::MockBackend;
@@ -174,5 +228,23 @@ mod tests {
         let caps = MockBackend::new().capabilities();
         assert_eq!(caps.name, "mock");
         assert!(caps.supports_per_app_controls);
+    }
+
+    #[test]
+    fn backend_handle_switches_without_restart() {
+        let handle = BackendHandle::from_boxed(Box::new(MockBackend::new()));
+        assert_eq!(handle.name(), "mock");
+        let devices = handle
+            .with(|backend| backend.enumerate_output_devices())
+            .expect("devices");
+        assert!(devices.is_empty());
+        handle
+            .switch(BackendChoice::CaptureRender)
+            .expect("switch to capture_render");
+        assert_eq!(handle.name(), "capture_render");
+        handle
+            .switch(BackendChoice::PolicyConfig)
+            .expect("switch to policy_config");
+        assert_eq!(handle.name(), "policy_config");
     }
 }
