@@ -23,9 +23,16 @@ export default [
       parserOptions: {
         parser: ts.parser,
       },
+      globals: {
+        $state: 'readonly',
+        $derived: 'readonly',
+        $effect: 'readonly',
+        $props: 'readonly',
+        $bindable: 'readonly',
+      },
     },
   },
   {
-    ignores: ['dist/', 'node_modules/', 'src-tauri/target/', 'coverage/'],
+    ignores: ['dist/', 'node_modules/', 'target/', 'src-tauri/target/', 'coverage/'],
   },
 ];

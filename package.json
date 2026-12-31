@@ -12,6 +12,8 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource-variable/newsreader": "^6.0.3",
     "@tauri-apps/api": "^2"
   },
   "devDependencies": {

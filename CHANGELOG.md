@@ -7,8 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- App shell with navigation for Apps, Devices, Profiles, Diagnostics, and Settings.
+- Dark and light themes that follow the Windows app theme, with a manual override.
+- Reduced-motion mode that follows the Windows "Show animations" setting.
+- Design documentation and screenshots in `docs/`.
+
 ### Documentation
 
-- Added project documentation files.
+- Project structure, build docs, contribution guide, and code of conduct.
 
 User-facing application features are added here as they are built and verified.

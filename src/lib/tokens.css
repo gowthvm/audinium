@@ -1,0 +1,78 @@
+/* Design tokens. Dark (AMOLED) is the default; light (newsprint) is selected
+   with [data-theme='light']. No shadows are defined by design. */
+
+:root {
+  --bg-base: #000000;
+  --bg-raised: #0b0b0c;
+  --ink-primary: #f4f1ea;
+  --ink-secondary: #8e8e93;
+  --rule: #1f1f22;
+  --accent-live: #e8ff5a;
+  --danger: #ff4d4d;
+
+  --font-display: 'Newsreader Variable', 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-ui: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.5rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --rule-width: 1px;
+
+  --spring-stiffness: 300;
+  --spring-damping: 35;
+  --spring-mass: 1;
+  --motion-fast: 160ms;
+  --motion-medium: 260ms;
+  --motion-slow: 420ms;
+
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg-base: #f4f1ea;
+  --bg-raised: #fbfaf6;
+  --ink-primary: #0a0a0a;
+  --ink-secondary: #5c5a55;
+  --rule: #d8d3c7;
+  --accent-live: #0a0a0a;
+  --danger: #c0102a;
+
+  color-scheme: light;
+}
+
+/* Reduced-motion mode: cut movement to fades. */
+:root[data-reduced-motion='true'] *,
+:root[data-reduced-motion='true'] *::before,
+:root[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-property: opacity !important;
+  transition-duration: var(--motion-fast) !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity !important;
+    transition-duration: var(--motion-fast) !important;
+    scroll-behavior: auto !important;
+  }
+}
