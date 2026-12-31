@@ -6,6 +6,8 @@
 pub mod automation;
 pub mod backend;
 pub mod config;
+pub mod diagnostics;
+pub mod dsp;
 pub mod error;
 #[cfg(windows)]
 pub mod hotplug;
@@ -16,6 +18,7 @@ pub mod profiles;
 pub mod recovery;
 pub mod routing;
 pub mod system;
+pub mod updater;
 
 pub use backend::{Backend, BackendCapabilities, BackendHandle};
 pub use error::{Error, Result};

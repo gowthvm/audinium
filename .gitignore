@@ -49,3 +49,6 @@ Desktop.ini
 *.local.*
 local.conf
 personal/
+
+src-tauri/binaries/
+dist-release/

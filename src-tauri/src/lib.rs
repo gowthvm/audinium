@@ -8,6 +8,7 @@ use std::sync::Arc;
 use audio_engine::automation::{self, AutomationAction};
 use audio_engine::backend::Backend;
 use audio_engine::config::{default_data_dir, AppConfig};
+use audio_engine::diagnostics::{self, DiagnosticBundle, HealthReport, SeverityFilter};
 use audio_engine::journal::JournalSession;
 use audio_engine::log::{EventLog, LogLevel};
 use audio_engine::model::{
@@ -134,6 +135,193 @@ fn get_backend_name(state: State<'_, AppState>) -> String {
 #[tauri::command]
 fn get_startup_state(state: State<'_, AppState>) -> recovery::StartupReport {
     state.startup.clone()
+}
+
+fn build_bundle_for(state: &AppState) -> Result<DiagnosticBundle, String> {
+    let username = std::env::var("USERNAME").ok();
+    diagnostics::build_bundle(
+        &state.log,
+        state.routes.backend().as_ref(),
+        &state.data_dir(),
+        username.as_deref(),
+        &diagnostics::windows_version_string(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn review_diagnostics_bundle(state: State<'_, AppState>) -> Result<DiagnosticBundle, String> {
+    build_bundle_for(&state)
+}
+
+#[tauri::command]
+fn save_diagnostics_bundle(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Vec<String>, String> {
+    let bundle = build_bundle_for(&state)?;
+    bundle
+        .write_zip(Path::new(&path))
+        .map_err(|e| e.to_string())?;
+    Ok(bundle.review_list())
+}
+
+#[tauri::command]
+fn get_logs(
+    state: State<'_, AppState>,
+    filter: Option<String>,
+    search: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<audio_engine::log::LogEntry>, String> {
+    let filter = match filter.as_deref() {
+        Some("warn") => SeverityFilter::Warn,
+        Some("error") => SeverityFilter::Error,
+        Some("info") => SeverityFilter::Info,
+        _ => SeverityFilter::All,
+    };
+    diagnostics::view_logs(&state.log, filter, search.as_deref(), limit.unwrap_or(500))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn run_diagnostics_health(
+    state: State<'_, AppState>,
+    forced_failure: Option<String>,
+) -> HealthReport {
+    diagnostics::run_health_check(
+        state.routes.backend().as_ref(),
+        &state.journal_dir,
+        &state.log,
+        forced_failure.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn get_system_info() -> serde_json::Value {
+    let version = diagnostics::windows_version_string();
+    let tested_json = include_str!("../resources/tested-builds.json");
+    let tested = diagnostics::load_tested_builds(tested_json).unwrap_or_default();
+    let build_tested = diagnostics::is_build_tested(&tested, &version);
+    serde_json::json!({
+        "audinium_version": audio_engine::VERSION,
+        "windows_version": version,
+        "build_tested": build_tested,
+        "tested_builds": tested.builds,
+        "updater_feature": audio_engine::updater::UPDATER_FEATURE,
+    })
+}
+
+#[tauri::command]
+fn get_start_with_windows() -> bool {
+    registry_start_with_windows_enabled()
+}
+
+#[tauri::command]
+fn set_start_with_windows(enabled: bool) -> Result<(), String> {
+    registry_set_start_with_windows(enabled)
+}
+
+#[cfg(windows)]
+fn registry_set_start_with_windows(enabled: bool) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_SET_VALUE, REG_SZ,
+    };
+    unsafe {
+        let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let mut key = HKEY::default();
+        let opened = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_SET_VALUE,
+            &mut key,
+        );
+        if opened.0 != 0 {
+            return Err(format!("cannot open Run registry key: error {}", opened.0));
+        }
+        let name: Vec<u16> = "Audinium".encode_utf16().chain(Some(0)).collect();
+        let result = if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let command = format!("\"{}\"", exe.display());
+            let wide: Vec<u16> = command.encode_utf16().chain(Some(0)).collect();
+            let written = RegSetValueExW(
+                key,
+                PCWSTR(name.as_ptr()),
+                0,
+                REG_SZ,
+                Some(std::slice::from_raw_parts(
+                    wide.as_ptr() as *const u8,
+                    wide.len() * 2,
+                )),
+            );
+            if written.0 == 0 {
+                Ok(())
+            } else {
+                Err(format!("cannot write Run value: error {}", written.0))
+            }
+        } else {
+            // Value already absent is a clean disabled state.
+            let _ = RegDeleteValueW(key, PCWSTR(name.as_ptr()));
+            Ok(())
+        };
+        let _ = RegCloseKey(key);
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn registry_set_start_with_windows(_enabled: bool) -> Result<(), String> {
+    Err("start with Windows is only supported on Windows".into())
+}
+
+#[cfg(windows)]
+fn registry_start_with_windows_enabled() -> bool {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ,
+    };
+    unsafe {
+        let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_READ,
+            &mut key,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let name: Vec<u16> = "Audinium".encode_utf16().chain(Some(0)).collect();
+        let mut kind = REG_SZ;
+        let mut size: u32 = 0;
+        let queried = RegQueryValueExW(
+            key,
+            PCWSTR(name.as_ptr()),
+            None,
+            Some(&mut kind),
+            None,
+            Some(&mut size),
+        );
+        let exists = queried.0 == 0;
+        let _ = RegCloseKey(key);
+        exists
+    }
+}
+
+#[cfg(not(windows))]
+fn registry_start_with_windows_enabled() -> bool {
+    false
 }
 
 fn swap_config(state: &State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
@@ -733,6 +921,13 @@ pub fn run() {
             duplicate_profile,
             delete_profile,
             switch_profile,
+            review_diagnostics_bundle,
+            save_diagnostics_bundle,
+            get_logs,
+            run_diagnostics_health,
+            get_system_info,
+            get_start_with_windows,
+            set_start_with_windows,
         ]);
 
     let app = match builder.build(tauri::generate_context!()) {
