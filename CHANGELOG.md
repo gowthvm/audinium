@@ -21,3 +21,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Project structure, build docs, contribution guide, and code of conduct.
 
 User-facing application features are added here as they are built and verified.
+
+### Added
+
+- Saved routes by app identity, with automatic re-binding when an app starts.
+- Profiles (create, rename, duplicate, delete, switch), automatic profile switching, and scheduled profile changes.
+- Call mode: route the call app to a headset and lower other apps while the call is active.
+- Command-line interface: list, route, profile, panic restore, status, and config export/import/reset, with JSON output.

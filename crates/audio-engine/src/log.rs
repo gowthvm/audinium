@@ -115,6 +115,31 @@ impl EventLog {
         Ok(entries)
     }
 
+    /// Remove entries older than `days` days (0 keeps all). Returns entries removed.
+    pub fn prune_older_than_days(&self, days: u32) -> Result<usize> {
+        if days == 0 {
+            return Ok(0);
+        }
+        let cutoff = now_ms().saturating_sub(u64::from(days) * 86_400_000);
+        let entries = self.read_all()?;
+        let kept: Vec<&LogEntry> = entries
+            .iter()
+            .filter(|e| e.timestamp_ms >= cutoff)
+            .collect();
+        let removed = entries.len() - kept.len();
+        if removed > 0 {
+            let mut text = String::new();
+            for entry in kept {
+                let line = serde_json::to_string(entry)
+                    .map_err(|e| crate::Error::Platform(e.to_string()))?;
+                text.push_str(&line);
+                text.push('\n');
+            }
+            crate::journal::atomic_write(self.path(), text.as_bytes())?;
+        }
+        Ok(removed)
+    }
+
     /// Delete the log file if it is larger than `max_bytes`. Returns true when
     /// it was rotated.
     pub fn rotate_if_larger_than(&self, max_bytes: u64) -> Result<bool> {

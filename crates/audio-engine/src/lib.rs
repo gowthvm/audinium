@@ -3,13 +3,16 @@
 //! All real-time audio code and all calls to Windows audio APIs live here.
 //! The UI layer never calls audio APIs directly.
 
+pub mod automation;
 pub mod backend;
+pub mod config;
 pub mod error;
 #[cfg(windows)]
 pub mod hotplug;
 pub mod journal;
 pub mod log;
 pub mod model;
+pub mod profiles;
 pub mod recovery;
 pub mod routing;
 pub mod system;

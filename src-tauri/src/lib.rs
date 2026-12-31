@@ -1,12 +1,19 @@
 //! Audinium desktop host.
 
+pub mod cli;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use audio_engine::automation::{self, AutomationAction};
 use audio_engine::backend::Backend;
+use audio_engine::config::{default_data_dir, AppConfig};
 use audio_engine::journal::JournalSession;
 use audio_engine::log::{EventLog, LogLevel};
-use audio_engine::model::{AppIdentity, AudioSession, DeviceInfo, RouteConfig, RouteState};
+use audio_engine::model::{
+    AppIdentity, AudioSession, BackendChoice, DeviceInfo, RouteConfig, RouteState,
+};
+use audio_engine::profiles;
 use audio_engine::recovery;
 use audio_engine::routing::{RouteEvent, RouteManager, RouteManagerConfig};
 use audio_engine::{BackendCapabilities, DeviceWatcher};
@@ -25,6 +32,7 @@ struct AppState {
     log: EventLog,
     session: Option<JournalSession>,
     startup: recovery::StartupReport,
+    config: std::sync::Mutex<AppConfig>,
 }
 
 impl AppState {
@@ -128,6 +136,101 @@ fn get_startup_state(state: State<'_, AppState>) -> recovery::StartupReport {
     state.startup.clone()
 }
 
+fn swap_config(state: &State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
+    let mut guard = state
+        .config
+        .lock()
+        .map_err(|_| "config lock poisoned".to_string())?;
+    *guard = config.clone();
+    Ok(config)
+}
+
+#[tauri::command]
+fn get_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
+    state
+        .config
+        .lock()
+        .map(|config| config.clone())
+        .map_err(|_| "config lock poisoned".to_string())
+}
+
+#[tauri::command]
+fn set_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
+    config.save(&state.data_dir()).map_err(|e| e.to_string())?;
+    swap_config(&state, config)
+}
+
+#[tauri::command]
+fn export_config(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let config = state
+        .config
+        .lock()
+        .map_err(|_| "config lock poisoned".to_string())?
+        .clone();
+    config
+        .export_to(Path::new(&path))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn import_config(state: State<'_, AppState>, path: String) -> Result<AppConfig, String> {
+    let config =
+        AppConfig::import_from(Path::new(&path), &state.data_dir()).map_err(|e| e.to_string())?;
+    swap_config(&state, config)
+}
+
+#[tauri::command]
+fn reset_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
+    let config = AppConfig::reset(&state.data_dir()).map_err(|e| e.to_string())?;
+    swap_config(&state, config)
+}
+
+#[tauri::command]
+fn list_profiles(state: State<'_, AppState>) -> Result<Vec<(String, usize)>, String> {
+    profiles::list(&state.data_dir()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_profile(state: State<'_, AppState>, name: String) -> Result<AppConfig, String> {
+    let config = profiles::create(&state.data_dir(), &name).map_err(|e| e.to_string())?;
+    swap_config(&state, config)
+}
+
+#[tauri::command]
+fn rename_profile(
+    state: State<'_, AppState>,
+    old: String,
+    new: String,
+) -> Result<AppConfig, String> {
+    let config = profiles::rename(&state.data_dir(), &old, &new).map_err(|e| e.to_string())?;
+    swap_config(&state, config)
+}
+
+#[tauri::command]
+fn duplicate_profile(
+    state: State<'_, AppState>,
+    source: String,
+    target: String,
+) -> Result<AppConfig, String> {
+    let config =
+        profiles::duplicate(&state.data_dir(), &source, &target).map_err(|e| e.to_string())?;
+    swap_config(&state, config)
+}
+
+#[tauri::command]
+fn delete_profile(state: State<'_, AppState>, name: String) -> Result<AppConfig, String> {
+    let config = profiles::delete(&state.data_dir(), &name).map_err(|e| e.to_string())?;
+    swap_config(&state, config)
+}
+
+#[tauri::command]
+fn switch_profile(state: State<'_, AppState>, name: Option<String>) -> Result<AppConfig, String> {
+    let config =
+        profiles::switch_optional(&state.data_dir(), name.as_deref()).map_err(|e| e.to_string())?;
+    apply_effective_routes(&state.routes, &config, &state.log);
+    swap_config(&state, config)
+}
+
 #[tauri::command]
 fn clear_safe_mode_state(state: State<'_, AppState>) -> Result<(), String> {
     recovery::clear_safe_mode(&state.journal_dir, &state.log).map_err(|e| e.to_string())?;
@@ -189,10 +292,171 @@ fn handle_device_event(
 }
 
 fn local_app_data_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Audinium")
+    default_data_dir()
+}
+
+fn load_config(dir: &Path) -> AppConfig {
+    match AppConfig::load(dir) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("config error, using defaults: {error}");
+            AppConfig::default()
+        }
+    }
+}
+
+impl AppState {
+    fn data_dir(&self) -> PathBuf {
+        self.journal_dir
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(local_app_data_dir)
+    }
+}
+
+/// Apply the routes from the active profile or ad-hoc config.
+fn apply_effective_routes(routes: &RouteManager, config: &AppConfig, log: &EventLog) {
+    if routes.is_safe_mode() {
+        return;
+    }
+    for route in config.effective_routes() {
+        if let Err(error) = routes.apply_route(route.clone()) {
+            let _ = log.append(
+                LogLevel::Warn,
+                "routing",
+                &format!(
+                    "could not restore route for {}: {error}",
+                    route.app.executable
+                ),
+            );
+        }
+    }
+}
+
+/// Background automation loop: session polling with debounce, auto re-binding,
+/// auto profile switching, call mode, and schedule checks.
+fn spawn_automation(
+    app: tauri::AppHandle,
+    routes: Arc<RouteManager>,
+    log: EventLog,
+    call_active: Arc<std::sync::Mutex<bool>>,
+) {
+    let _ = std::thread::Builder::new()
+        .name("audinium-automation".into())
+        .spawn(move || {
+            let mut debouncer = automation::Debouncer::new();
+            let mut last_minute_key = String::new();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let state = app.state::<AppState>();
+                let config = match state.config.lock() {
+                    Ok(guard) => guard.clone(),
+                    Err(_) => continue,
+                };
+                let sessions = match routes.list_sessions() {
+                    Ok(sessions) => sessions,
+                    Err(_) => continue,
+                };
+                let devices: Vec<String> = routes
+                    .list_devices()
+                    .map(|list| list.into_iter().map(|d| d.id).collect())
+                    .unwrap_or_default();
+                let now_ms = audio_engine::log::now_ms();
+                let minute_of_day = ((now_ms / 60_000) % 1440) as u16;
+                // 1970-01-01 was a Thursday (4).
+                let weekday = (((now_ms / 86_400_000) + 4) % 7) as u8;
+                let minute_key = format!("{weekday}-{minute_of_day}");
+                let minute_changed = last_minute_key != minute_key;
+                if minute_changed {
+                    last_minute_key = minute_key;
+                }
+                // Debounce auto re-binding so repeated session events collapse.
+                for session in &sessions {
+                    if debouncer.should_bind(&session.identity, now_ms, 1_500) {
+                        if let Some(route) = config
+                            .effective_routes()
+                            .into_iter()
+                            .find(|r| r.app.matches(&session.identity))
+                        {
+                            let _ = routes.apply_route(route);
+                        }
+                    }
+                }
+                let mut call_flag = match call_active.lock() {
+                    Ok(guard) => *guard,
+                    Err(_) => false,
+                };
+                let actions = automation::evaluate(
+                    &config,
+                    &sessions,
+                    &devices,
+                    if minute_changed { minute_of_day } else { 1440 },
+                    weekday,
+                    &mut call_flag,
+                );
+                if let Ok(mut guard) = call_active.lock() {
+                    *guard = call_flag;
+                }
+                for action in actions {
+                    match action {
+                        AutomationAction::ApplyRoute(route) => {
+                            let _ = routes.apply_route(route);
+                        }
+                        AutomationAction::SwitchProfile { name, reason } => {
+                            if let Ok(updated) = profiles::switch(&state.data_dir(), &name) {
+                                if let Ok(mut guard) = state.config.lock() {
+                                    *guard = updated;
+                                }
+                                let _ = log.append(
+                                    LogLevel::Info,
+                                    "automation",
+                                    &format!("switched profile to {name}: {reason}"),
+                                );
+                                let _ = app.emit("profile-switched", name);
+                            }
+                        }
+                        AutomationAction::CallStarted {
+                            app: call_app,
+                            headset_device_id,
+                        } => {
+                            let _ = log.append(
+                                LogLevel::Info,
+                                "call-mode",
+                                &format!("call detected in {}", call_app.executable),
+                            );
+                            if let Some(device) = &headset_device_id {
+                                let mut route = RouteConfig::new(call_app.clone(), device.clone());
+                                route.muted = false;
+                                let _ = routes.apply_route(route);
+                            }
+                            for (other, volume, mute) in
+                                automation::call_mode_volume_targets(&config, &sessions, &call_app)
+                            {
+                                let backend = routes.backend();
+                                if mute {
+                                    let _ = backend.set_app_muted(&other, true);
+                                } else {
+                                    let _ = backend.set_app_volume(&other, volume);
+                                }
+                            }
+                        }
+                        AutomationAction::CallEnded => {
+                            let _ = log.append(
+                                LogLevel::Info,
+                                "call-mode",
+                                "call ended; restoring routes",
+                            );
+                            for session in &sessions {
+                                let backend = routes.backend();
+                                let _ = backend.set_app_volume(&session.identity, 1.0);
+                                let _ = backend.set_app_muted(&session.identity, false);
+                            }
+                            apply_effective_routes(&routes, &config, &log);
+                        }
+                    }
+                }
+            }
+        });
 }
 
 /// Spawn the watchdog binary next to the main executable.
@@ -286,14 +550,26 @@ fn spawn_panic_hotkey(app: tauri::AppHandle) {
 #[cfg(not(windows))]
 fn spawn_panic_hotkey(_app: tauri::AppHandle) {}
 
+pub fn run_cli(args: &[String]) -> i32 {
+    cli::run(args)
+}
+
 pub fn run() {
     let data_dir = local_app_data_dir();
     let journal_dir = data_dir.join("journal");
     let log_path = data_dir.join("logs").join("audinium.log");
     let log = EventLog::new(&log_path);
     let _ = log.rotate_if_larger_than(5 * 1024 * 1024);
+    let config = load_config(&data_dir);
+    if config.log_retention_days > 0 {
+        let _ = log.prune_older_than_days(config.log_retention_days);
+    }
 
-    let backend = audio_engine::create_backend(audio_engine::default_backend_choice())
+    let backend_choice = std::env::var(audio_engine::BACKEND_ENV)
+        .ok()
+        .and_then(|value| BackendChoice::parse(&value))
+        .unwrap_or(config.backend);
+    let backend = audio_engine::create_backend(backend_choice)
         .map(Arc::<dyn Backend>::from)
         .unwrap_or_else(|error| {
             eprintln!("failed to create audio backend: {error}");
@@ -302,8 +578,12 @@ pub fn run() {
         });
 
     // Startup recovery and safe mode check before any routing starts.
-    let startup =
-        recovery::startup_check(backend.as_ref(), &journal_dir, &log, SAFE_MODE_THRESHOLD);
+    let threshold = if config.safe_mode_threshold == 0 {
+        SAFE_MODE_THRESHOLD
+    } else {
+        config.safe_mode_threshold
+    };
+    let startup = recovery::startup_check(backend.as_ref(), &journal_dir, &log, threshold);
     let safe_mode = startup.safe_mode;
 
     let session = match JournalSession::start(&journal_dir, std::process::id()) {
@@ -323,16 +603,19 @@ pub fn run() {
     }
     manager.set_safe_mode(safe_mode);
     let routes = Arc::new(manager);
+    apply_effective_routes(&routes, &config, &log);
 
     // Start the watchdog process (restores default routing if we crash).
     spawn_watchdog(&journal_dir, &log_path, &log);
 
+    let call_active = Arc::new(std::sync::Mutex::new(false));
     let state = AppState {
         routes: Arc::clone(&routes),
         journal_dir: journal_dir.clone(),
-        log,
+        log: log.clone(),
         session,
         startup,
+        config: std::sync::Mutex::new(config),
     };
 
     let builder = tauri::Builder::default()
@@ -415,6 +698,14 @@ pub fn run() {
 
             // Global panic restore hotkey.
             spawn_panic_hotkey(app.handle().clone());
+
+            // Background automation (auto re-binding, profiles, call mode, scheduler).
+            spawn_automation(
+                app.handle().clone(),
+                Arc::clone(&routes),
+                log.clone(),
+                Arc::clone(&call_active),
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -431,6 +722,17 @@ pub fn run() {
             get_startup_state,
             clear_safe_mode_state,
             panic_restore,
+            get_config,
+            set_config,
+            export_config,
+            import_config,
+            reset_config,
+            list_profiles,
+            create_profile,
+            rename_profile,
+            duplicate_profile,
+            delete_profile,
+            switch_profile,
         ]);
 
     let app = match builder.build(tauri::generate_context!()) {
