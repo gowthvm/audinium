@@ -1,0 +1,16 @@
+[package]
+name = "watchdog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "audinium-watchdog"
+path = "src/main.rs"
+
+[dependencies]
+audio-engine = { path = "../audio-engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
