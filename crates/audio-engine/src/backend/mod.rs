@@ -25,6 +25,9 @@ pub struct BackendCapabilities {
     pub supports_per_app_controls: bool,
     /// True when the backend reports its own latency.
     pub reports_latency: bool,
+    /// True when the reported value estimates buffered latency rather than
+    /// measuring acoustic end-to-end latency.
+    pub latency_is_estimate: bool,
 }
 
 /// Audio routing backend.
@@ -106,6 +109,7 @@ pub trait Backend: Send + Sync {
             supports_fan_out: self.supports_fan_out(),
             supports_per_app_controls: self.supports_per_app_controls(),
             reports_latency: false,
+            latency_is_estimate: false,
         }
     }
 }

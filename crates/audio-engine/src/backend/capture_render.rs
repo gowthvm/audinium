@@ -2,8 +2,9 @@
 //!
 //! Captures one target process's audio with WASAPI process loopback
 //! (`ActivateAudioInterfaceAsync` + `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`) and
-//! renders the stream to a chosen output device through a shared-mode WASAPI
-//! render client.
+//! Renders the stream to a chosen output device through a shared-mode WASAPI
+//! render client. Reported latency is a software-buffer estimate, not an
+//! acoustic end-to-end measurement.
 //!
 //! Silencing the original path: while a route is active the original session
 //! is muted through `ISimpleAudioVolume::SetMute` (documented API), and the
@@ -21,10 +22,10 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use windows::core::{Interface, GUID, HSTRING};
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceCompletionHandler, IAudioCaptureClient,
     IAudioClient, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator,
@@ -255,6 +256,14 @@ struct RingBuffer {
     len: usize,
 }
 
+struct OwnedEvent(HANDLE);
+
+impl Drop for OwnedEvent {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
 impl RingBuffer {
     fn new(capacity: usize) -> Self {
         Self {
@@ -314,6 +323,8 @@ fn run_pump(
     device_id: String,
     stop: Arc<AtomicBool>,
     latency_ms: Arc<Mutex<Option<f32>>>,
+    failure: Arc<Mutex<Option<String>>>,
+    previous_muted: bool,
     started: mpsc::Sender<std::result::Result<(), String>>,
 ) {
     let run = || -> Result<()> {
@@ -334,10 +345,12 @@ fn run_pump(
                     None,
                 )
                 .map_err(|e| Error::Platform(format!("capture Initialize: {e}")))?;
-            let capture_event = CreateEventW(None, false, false, None)
-                .map_err(|e| Error::Platform(format!("capture event: {e}")))?;
+            let capture_event = OwnedEvent(
+                CreateEventW(None, false, false, None)
+                    .map_err(|e| Error::Platform(format!("capture event: {e}")))?,
+            );
             capture_client
-                .SetEventHandle(capture_event)
+                .SetEventHandle(capture_event.0)
                 .map_err(|e| Error::Platform(format!("capture SetEventHandle: {e}")))?;
             let capture: IAudioCaptureClient = capture_client
                 .GetService()
@@ -357,10 +370,12 @@ fn run_pump(
                     None,
                 )
                 .map_err(|e| Error::Platform(format!("render Initialize: {e}")))?;
-            let render_event = CreateEventW(None, false, false, None)
-                .map_err(|e| Error::Platform(format!("render event: {e}")))?;
+            let render_event = OwnedEvent(
+                CreateEventW(None, false, false, None)
+                    .map_err(|e| Error::Platform(format!("render event: {e}")))?,
+            );
             render_client
-                .SetEventHandle(render_event)
+                .SetEventHandle(render_event.0)
                 .map_err(|e| Error::Platform(format!("render SetEventHandle: {e}")))?;
             let render: IAudioRenderClient = render_client
                 .GetService()
@@ -381,28 +396,23 @@ fn run_pump(
                 .map_err(|e| Error::Platform(format!("render Start: {e}")))?;
             let _ = started.send(Ok(()));
 
-            // Estimated latency: capture buffer + render buffer + measured pump delay.
-            let buffer_ms = (BUFFER_DURATION_HNS as f32 / 10_000.0) * 2.0;
-            let mut measured_total_ms = 0f32;
-            let mut measured_count = 0u32;
+            // This estimates software buffering; it does not measure acoustic
+            // end-to-end latency.
+            let capture_period_ms = BUFFER_DURATION_HNS as f32 / 10_000.0;
 
             while !stop.load(Ordering::Relaxed) {
-                let _ = WaitForSingleObject(capture_event, 100);
+                let _ = WaitForSingleObject(capture_event.0, 100);
                 loop {
                     let mut data: *mut u8 = ptr::null_mut();
                     let mut frames: u32 = 0;
                     let mut flags: u32 = 0;
-                    if capture
+                    capture
                         .GetBuffer(&mut data, &mut frames, &mut flags, None, None)
-                        .is_err()
-                    {
-                        break;
-                    }
+                        .map_err(|e| Error::Platform(format!("capture GetBuffer: {e}")))?;
                     if frames == 0 {
                         let _ = capture.ReleaseBuffer(0);
                         break;
                     }
-                    let captured_at = Instant::now();
                     let bytes = frames as usize * block_align;
                     if !data.is_null() && (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) == 0 {
                         let slice = std::slice::from_raw_parts(data, bytes);
@@ -410,35 +420,47 @@ fn run_pump(
                     } else {
                         ring.push(&vec![0u8; bytes]);
                     }
-                    let _ = capture.ReleaseBuffer(frames);
+                    capture
+                        .ReleaseBuffer(frames)
+                        .map_err(|e| Error::Platform(format!("capture ReleaseBuffer: {e}")))?;
 
-                    let padding = render_client.GetCurrentPadding().unwrap_or(render_frames);
+                    let padding = render_client
+                        .GetCurrentPadding()
+                        .map_err(|e| Error::Platform(format!("render GetCurrentPadding: {e}")))?;
                     let available_frames = render_frames.saturating_sub(padding);
                     if available_frames > 0 && ring.len() >= block_align {
                         let frames_to_write =
                             (ring.len() / block_align).min(available_frames as usize);
                         if frames_to_write > 0 {
-                            if let Ok(buffer) = render.GetBuffer(frames_to_write as u32) {
-                                if !buffer.is_null() {
-                                    let out = std::slice::from_raw_parts_mut(
-                                        buffer,
-                                        frames_to_write * block_align,
-                                    );
-                                    ring.pop_into(out);
-                                }
-                                let _ = render.ReleaseBuffer(frames_to_write as u32, 0);
-                                let delay_ms = captured_at.elapsed().as_secs_f32() * 1000.0;
-                                measured_total_ms += delay_ms;
-                                measured_count += 1;
-                                if measured_count > 0 && measured_count.is_multiple_of(25) {
-                                    let estimate =
-                                        buffer_ms + measured_total_ms / measured_count as f32;
-                                    if let Ok(mut guard) = latency_ms.lock() {
-                                        *guard = Some(estimate);
-                                    }
-                                    measured_total_ms = 0.0;
-                                    measured_count = 0;
-                                }
+                            let buffer = render
+                                .GetBuffer(frames_to_write as u32)
+                                .map_err(|e| Error::Platform(format!("render GetBuffer: {e}")))?;
+                            if buffer.is_null() {
+                                return Err(Error::Backend(
+                                    "render GetBuffer returned a null buffer".into(),
+                                ));
+                            }
+                            let out = std::slice::from_raw_parts_mut(
+                                buffer,
+                                frames_to_write * block_align,
+                            );
+                            ring.pop_into(out);
+                            render
+                                .ReleaseBuffer(frames_to_write as u32, 0)
+                                .map_err(|e| {
+                                    Error::Platform(format!("render ReleaseBuffer: {e}"))
+                                })?;
+                            let queued_render_frames =
+                                render_client.GetCurrentPadding().map_err(|e| {
+                                    Error::Platform(format!("render GetCurrentPadding: {e}"))
+                                })?;
+                            let queued_ring_frames = (ring.len() / block_align) as u32;
+                            let estimate_ms = capture_period_ms
+                                + ((queued_render_frames + queued_ring_frames) as f32
+                                    / format.nSamplesPerSec as f32)
+                                    * 1000.0;
+                            if let Ok(mut guard) = latency_ms.lock() {
+                                *guard = Some(estimate_ms);
                             }
                         }
                     }
@@ -447,14 +469,17 @@ fn run_pump(
 
             let _ = capture_client.Stop();
             let _ = render_client.Stop();
-            let _ = CloseHandle(capture_event);
-            let _ = CloseHandle(render_event);
             Ok(())
         })
     };
 
     if let Err(error) = run() {
-        let _ = started.send(Err(error.to_string()));
+        let message = error.to_string();
+        if let Ok(mut guard) = failure.lock() {
+            *guard = Some(message.clone());
+        }
+        let _ = wasapi::set_process_muted(pid, previous_muted);
+        let _ = started.send(Err(message));
     }
 }
 
@@ -462,6 +487,7 @@ struct ActiveRoute {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
     latency_ms: Arc<Mutex<Option<f32>>>,
+    failure: Arc<Mutex<Option<String>>>,
     pid: u32,
     device_id: String,
     previous_muted: bool,
@@ -568,13 +594,25 @@ impl Backend for CaptureRenderBackend {
 
         let stop = Arc::new(AtomicBool::new(false));
         let latency_ms = Arc::new(Mutex::new(None));
+        let failure = Arc::new(Mutex::new(None));
         let (started_tx, started_rx) = mpsc::channel();
         let thread_stop = Arc::clone(&stop);
         let thread_latency = Arc::clone(&latency_ms);
+        let thread_failure = Arc::clone(&failure);
         let thread_device = device_id.to_string();
         let handle = std::thread::Builder::new()
             .name(format!("audinium-pump-{}", app.executable))
-            .spawn(move || run_pump(pid, thread_device, thread_stop, thread_latency, started_tx))
+            .spawn(move || {
+                run_pump(
+                    pid,
+                    thread_device,
+                    thread_stop,
+                    thread_latency,
+                    thread_failure,
+                    previous_muted,
+                    started_tx,
+                )
+            })
             .map_err(|e| Error::Platform(format!("spawn pump thread: {e}")))?;
 
         match started_rx.recv_timeout(Duration::from_secs(3)) {
@@ -602,6 +640,7 @@ impl Backend for CaptureRenderBackend {
                 stop,
                 handle: Some(handle),
                 latency_ms,
+                failure,
                 pid,
                 device_id: device_id.to_string(),
                 previous_muted,
@@ -639,6 +678,16 @@ impl Backend for CaptureRenderBackend {
         let Some(route) = routes.get(&app.key()) else {
             return Ok(None);
         };
+        if let Some(message) = route
+            .failure
+            .lock()
+            .map_err(|_| Error::Backend("route failure lock poisoned".into()))?
+            .as_ref()
+        {
+            return Err(Error::Backend(format!(
+                "capture/render pipeline failed: {message}"
+            )));
+        }
         let value = route
             .latency_ms
             .lock()
@@ -653,6 +702,7 @@ impl Backend for CaptureRenderBackend {
             supports_fan_out: false,
             supports_per_app_controls: false,
             reports_latency: true,
+            latency_is_estimate: true,
         }
     }
 }

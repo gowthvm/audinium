@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::Backend;
 use crate::error::{Error, Result};
+use crate::journal::JournalSession;
 use crate::log::{EventLog, LogEntry, LogLevel};
 use crate::model::AppIdentity;
 
@@ -255,9 +256,11 @@ pub fn run_health_check(
     forced_failure: Option<&str>,
 ) -> HealthReport {
     let mut steps = Vec::new();
+    let mut route_test: Option<(AppIdentity, Option<String>, String, JournalSession)> = None;
     macro_rules! step {
         ($name:expr, $body:block) => {{
             let name: &str = $name;
+            let outcome: Result<String> = (|| $body)();
             if forced_failure == Some(name) {
                 steps.push(HealthStep {
                     name: name.into(),
@@ -265,7 +268,6 @@ pub fn run_health_check(
                     message: format!("step {name} failed (forced for test)"),
                 });
             } else {
-                let outcome: Result<String> = (|| $body)();
                 match outcome {
                     Ok(message) => steps.push(HealthStep {
                         name: name.into(),
@@ -321,6 +323,24 @@ pub fn run_health_check(
         if session.pid == 0 {
             return Err(Error::Backend("test session not ready".into()));
         }
+        let prior_device_id = backend.get_app_output_device(&session.identity)?;
+        let journal = JournalSession::start(journal_dir, std::process::id())?;
+        if let Err(error) =
+            journal.record_route_change(&session.identity, prior_device_id.clone(), &device.id)
+        {
+            return match journal.close(true) {
+                Ok(()) => Err(error),
+                Err(close_error) => Err(Error::Backend(format!(
+                    "{error}; failed to close diagnostic journal session: {close_error}"
+                ))),
+            };
+        }
+        route_test = Some((
+            session.identity.clone(),
+            prior_device_id,
+            device.id.clone(),
+            journal,
+        ));
         backend.set_app_output_device(&session.identity, &device.id)?;
         Ok(format!(
             "routed {} to {}",
@@ -329,21 +349,35 @@ pub fn run_health_check(
     });
     step!("panic_restore", {
         let _read = crate::journal::read_records(journal_dir)?;
-        let applied: Vec<AppIdentity> = sessions
-            .as_ref()
-            .map_err(|e| Error::Backend(e.to_string()))?
-            .iter()
-            .map(|s| s.identity.clone())
-            .collect();
-        for app in applied {
-            backend.clear_app_output_device(&app)?;
+        if let Some((app, prior_device_id, test_device_id, journal)) = route_test.take() {
+            let record_restore = if let Some(device_id) = prior_device_id.as_deref() {
+                journal.record_route_change(&app, Some(test_device_id), device_id)
+            } else {
+                journal.record_route_cleared(&app, Some(test_device_id))
+            };
+            let restore = match prior_device_id {
+                Some(device_id) => backend.set_app_output_device(&app, &device_id),
+                None => backend.clear_app_output_device(&app),
+            };
+            if let Err(restore_error) = restore {
+                return match record_restore {
+                    Ok(()) => Err(restore_error),
+                    Err(journal_error) => Err(Error::Backend(format!(
+                        "route restore failed: {restore_error}; journal update failed: {journal_error}"
+                    ))),
+                };
+            }
+            journal.close(true)?;
+            record_restore?;
+            let _ = log.append(
+                LogLevel::Info,
+                "diagnostics",
+                &format!("health check restored {}", app.executable),
+            );
+            Ok(format!("restored {} to its prior output", app.executable))
+        } else {
+            Ok("no route was changed".into())
         }
-        let _ = log.append(
-            LogLevel::Info,
-            "diagnostics",
-            "health check: routing core self-test completed",
-        );
-        Ok("all sessions returned to system default".into())
     });
 
     let failed_step = steps.iter().find(|s| !s.passed).map(|s| s.name.clone());
@@ -533,16 +567,50 @@ mod tests {
     fn health_check_passes_and_names_forced_failure() {
         let dir = std::env::temp_dir().join(format!("audinium-health-{}", std::process::id()));
         let log = EventLog::new(dir.join("audinium.log"));
-        let report = run_health_check(&mock(), &dir.join("journal"), &log, None);
+        let backend = mock();
+        backend
+            .add_device("dev-b", "Headphones", false)
+            .expect("device");
+        let unrelated = AppIdentity::new("chat.exe", None);
+        backend
+            .add_session(43, unrelated.clone(), Some("dev-a".into()))
+            .expect("session");
+        backend
+            .set_app_output_device(&unrelated, "dev-b")
+            .expect("preexisting route");
+        let report = run_health_check(&backend, &dir.join("journal"), &log, None);
         assert!(report.passed, "{:?}", report.steps);
         assert_eq!(report.failed_step, None);
-        let forced = run_health_check(&mock(), &dir.join("journal"), &log, Some("route_apply"));
+        assert_eq!(
+            backend
+                .get_app_output_device(&unrelated)
+                .expect("unrelated route"),
+            Some("dev-b".into())
+        );
+        let forced = run_health_check(&backend, &dir.join("journal"), &log, Some("panic_restore"));
         assert!(!forced.passed);
-        assert_eq!(forced.failed_step.as_deref(), Some("route_apply"));
+        assert_eq!(forced.failed_step.as_deref(), Some("panic_restore"));
         assert!(forced
             .steps
             .iter()
-            .any(|s| s.name == "route_apply" && s.message.contains("forced")));
+            .any(|s| s.name == "panic_restore" && s.message.contains("forced")));
+        assert_eq!(
+            backend
+                .get_app_output_device(&AppIdentity::new("music.exe", None))
+                .expect("health test route restored"),
+            Some("dev-a".into())
+        );
+        let forced_route =
+            run_health_check(&backend, &dir.join("journal"), &log, Some("route_apply"));
+        assert_eq!(forced_route.failed_step.as_deref(), Some("route_apply"));
+        let journal = crate::journal::read_records(&dir.join("journal")).expect("journal");
+        assert!(crate::recovery::empty_unfinished_check(&journal.records));
+        assert_eq!(
+            backend
+                .get_app_output_device(&unrelated)
+                .expect("unrelated route"),
+            Some("dev-b".into())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -2,8 +2,10 @@
 
 pub mod cli;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use audio_engine::automation::{self, AutomationAction};
 use audio_engine::backend::Backend;
@@ -97,10 +99,89 @@ struct RouteRequest {
 
 #[tauri::command]
 fn route_app(state: State<'_, AppState>, request: RouteRequest) -> Result<RouteState, String> {
-    state
-        .routes()
-        .apply_route_to_devices(request.route, &request.extra_device_ids)
-        .map_err(|e| e.to_string())
+    let routes = state.routes();
+    apply_route_with_log(
+        &routes,
+        &state.log,
+        request.route,
+        &request.extra_device_ids,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn apply_route_with_log(
+    routes: &RouteManager,
+    log: &EventLog,
+    route: RouteConfig,
+    extra_device_ids: &[String],
+) -> audio_engine::Result<audio_engine::model::RouteState> {
+    let app = route.app.clone();
+    let device_id = route.device_id.clone();
+    let backend = routes.backend_name().to_string();
+    let started = Instant::now();
+    let result = routes.apply_route_to_devices(route, extra_device_ids);
+    let mut details = BTreeMap::from([
+        ("app".to_string(), app.executable.clone()),
+        ("backend".to_string(), backend),
+        ("device_id".to_string(), device_id.clone()),
+        (
+            "duration_ms".to_string(),
+            started.elapsed().as_millis().to_string(),
+        ),
+    ]);
+    let (level, message) = match &result {
+        Ok(state) => {
+            details.insert("outcome".into(), "success".into());
+            if let Some(latency) = state.latency_ms {
+                details.insert("latency_ms".into(), format!("{latency:.2}"));
+            }
+            (
+                LogLevel::Info,
+                format!("routed {} to {device_id}", app.executable),
+            )
+        }
+        Err(error) => {
+            details.insert("outcome".into(), "failure".into());
+            details.insert("error".into(), error.to_string());
+            (
+                LogLevel::Error,
+                format!("could not route {} to {device_id}: {error}", app.executable),
+            )
+        }
+    };
+    if let Err(error) = log.append_with_details(level, "routing", &message, details) {
+        eprintln!(
+            "failed to log route attempt for {}: {error}",
+            app.executable
+        );
+    }
+    result
+}
+
+fn log_backend_operation_error(
+    log: &EventLog,
+    backend: &str,
+    operation: &str,
+    app: Option<&AppIdentity>,
+    error: &audio_engine::Error,
+) {
+    let mut details = BTreeMap::from([
+        ("backend".to_string(), backend.to_string()),
+        ("operation".to_string(), operation.to_string()),
+        ("outcome".to_string(), "failure".to_string()),
+        ("error".to_string(), error.to_string()),
+    ]);
+    if let Some(app) = app {
+        details.insert("app".into(), app.executable.clone());
+    }
+    if let Err(log_error) = log.append_with_details(
+        LogLevel::Error,
+        "automation",
+        &format!("{operation} failed: {error}"),
+        details,
+    ) {
+        eprintln!("failed to log {operation} error: {log_error}");
+    }
 }
 
 #[tauri::command]
@@ -188,15 +269,12 @@ fn get_logs(
 }
 
 #[tauri::command]
-fn run_diagnostics_health(
-    state: State<'_, AppState>,
-    forced_failure: Option<String>,
-) -> HealthReport {
+fn run_diagnostics_health(state: State<'_, AppState>) -> HealthReport {
     diagnostics::run_health_check(
         state.routes.backend().as_ref(),
         &state.journal_dir,
         &state.log,
-        forced_failure.as_deref(),
+        None,
     )
 }
 
@@ -464,20 +542,16 @@ fn panic_restore_now(
 fn handle_device_event(
     routes: &RouteManager,
     event: audio_engine::hotplug::DeviceEvent,
-) -> Vec<RouteEvent> {
+) -> audio_engine::Result<Vec<RouteEvent>> {
     match event {
-        audio_engine::hotplug::DeviceEvent::Removed(id) => {
-            routes.handle_device_removed(&id).unwrap_or_default()
-        }
-        audio_engine::hotplug::DeviceEvent::Added(id) => {
-            routes.handle_device_added(&id).unwrap_or_default()
-        }
+        audio_engine::hotplug::DeviceEvent::Removed(id) => routes.handle_device_removed(&id),
+        audio_engine::hotplug::DeviceEvent::Added(id) => routes.handle_device_added(&id),
         audio_engine::hotplug::DeviceEvent::StateChanged { id, state } => {
             // DEVICE_STATE_ACTIVE = 1.
             if state == 1 {
-                routes.handle_device_added(&id).unwrap_or_default()
+                routes.handle_device_added(&id)
             } else {
-                routes.handle_device_removed(&id).unwrap_or_default()
+                routes.handle_device_removed(&id)
             }
         }
     }
@@ -512,16 +586,7 @@ fn apply_effective_routes(routes: &RouteManager, config: &AppConfig, log: &Event
         return;
     }
     for route in config.effective_routes() {
-        if let Err(error) = routes.apply_route(route.clone()) {
-            let _ = log.append(
-                LogLevel::Warn,
-                "routing",
-                &format!(
-                    "could not restore route for {}: {error}",
-                    route.app.executable
-                ),
-            );
-        }
+        let _ = apply_route_with_log(routes, log, route, &[]);
     }
 }
 
@@ -543,16 +608,37 @@ fn spawn_automation(
                 let state = app.state::<AppState>();
                 let config = match state.config.lock() {
                     Ok(guard) => guard.clone(),
-                    Err(_) => continue,
+                    Err(error) => {
+                        eprintln!("automation config lock failed: {error}");
+                        continue;
+                    }
                 };
                 let sessions = match routes.list_sessions() {
                     Ok(sessions) => sessions,
-                    Err(_) => continue,
+                    Err(error) => {
+                        log_backend_operation_error(
+                            &log,
+                            routes.backend_name(),
+                            "enumerate app sessions",
+                            None,
+                            &error,
+                        );
+                        continue;
+                    }
                 };
-                let devices: Vec<String> = routes
-                    .list_devices()
-                    .map(|list| list.into_iter().map(|d| d.id).collect())
-                    .unwrap_or_default();
+                let devices: Vec<String> = match routes.list_devices() {
+                    Ok(list) => list.into_iter().map(|device| device.id).collect(),
+                    Err(error) => {
+                        log_backend_operation_error(
+                            &log,
+                            routes.backend_name(),
+                            "enumerate output devices",
+                            None,
+                            &error,
+                        );
+                        continue;
+                    }
+                };
                 let now_ms = audio_engine::log::now_ms();
                 let minute_of_day = ((now_ms / 60_000) % 1440) as u16;
                 // 1970-01-01 was a Thursday (4).
@@ -570,13 +656,16 @@ fn spawn_automation(
                             .into_iter()
                             .find(|r| r.app.matches(&session.identity))
                         {
-                            let _ = routes.apply_route(route);
+                            let _ = apply_route_with_log(&routes, &log, route, &[]);
                         }
                     }
                 }
                 let mut call_flag = match call_active.lock() {
                     Ok(guard) => *guard,
-                    Err(_) => false,
+                    Err(error) => {
+                        eprintln!("automation call-mode lock failed: {error}");
+                        continue;
+                    }
                 };
                 let actions = automation::evaluate(
                     &config,
@@ -586,25 +675,50 @@ fn spawn_automation(
                     weekday,
                     &mut call_flag,
                 );
-                if let Ok(mut guard) = call_active.lock() {
-                    *guard = call_flag;
+                match call_active.lock() {
+                    Ok(mut guard) => *guard = call_flag,
+                    Err(error) => {
+                        eprintln!("automation call-mode lock failed: {error}");
+                        continue;
+                    }
                 }
                 for action in actions {
                     match action {
                         AutomationAction::ApplyRoute(route) => {
-                            let _ = routes.apply_route(route);
+                            let _ = apply_route_with_log(&routes, &log, route, &[]);
                         }
                         AutomationAction::SwitchProfile { name, reason } => {
-                            if let Ok(updated) = profiles::switch(&state.data_dir(), &name) {
-                                if let Ok(mut guard) = state.config.lock() {
-                                    *guard = updated;
+                            match profiles::switch(&state.data_dir(), &name) {
+                                Ok(updated) => match state.config.lock() {
+                                    Ok(mut guard) => {
+                                        *guard = updated;
+                                        let _ = log.append(
+                                            LogLevel::Info,
+                                            "automation",
+                                            &format!("switched profile to {name}: {reason}"),
+                                        );
+                                        let _ = app.emit("profile-switched", name);
+                                    }
+                                    Err(error) => {
+                                        eprintln!("automation config lock failed: {error}");
+                                    }
+                                },
+                                Err(error) => {
+                                    if let Err(log_error) = log.append_with_details(
+                                        LogLevel::Error,
+                                        "automation",
+                                        &format!("profile switch to {name} failed: {error}"),
+                                        BTreeMap::from([
+                                            ("profile".into(), name),
+                                            ("reason".into(), reason),
+                                            ("error".into(), error.to_string()),
+                                        ]),
+                                    ) {
+                                        eprintln!(
+                                            "failed to log profile switch error: {log_error}"
+                                        );
+                                    }
                                 }
-                                let _ = log.append(
-                                    LogLevel::Info,
-                                    "automation",
-                                    &format!("switched profile to {name}: {reason}"),
-                                );
-                                let _ = app.emit("profile-switched", name);
                             }
                         }
                         AutomationAction::CallStarted {
@@ -619,16 +733,29 @@ fn spawn_automation(
                             if let Some(device) = &headset_device_id {
                                 let mut route = RouteConfig::new(call_app.clone(), device.clone());
                                 route.muted = false;
-                                let _ = routes.apply_route(route);
+                                let _ = apply_route_with_log(&routes, &log, route, &[]);
                             }
                             for (other, volume, mute) in
                                 automation::call_mode_volume_targets(&config, &sessions, &call_app)
                             {
                                 let backend = routes.backend();
-                                if mute {
-                                    let _ = backend.set_app_muted(&other, true);
+                                let result = if mute {
+                                    backend.set_app_muted(&other, true)
                                 } else {
-                                    let _ = backend.set_app_volume(&other, volume);
+                                    backend.set_app_volume(&other, volume)
+                                };
+                                if let Err(error) = result {
+                                    log_backend_operation_error(
+                                        &log,
+                                        routes.backend_name(),
+                                        if mute {
+                                            "mute other call-mode app"
+                                        } else {
+                                            "lower other call-mode app"
+                                        },
+                                        Some(&other),
+                                        &error,
+                                    );
                                 }
                             }
                         }
@@ -640,8 +767,25 @@ fn spawn_automation(
                             );
                             for session in &sessions {
                                 let backend = routes.backend();
-                                let _ = backend.set_app_volume(&session.identity, 1.0);
-                                let _ = backend.set_app_muted(&session.identity, false);
+                                if let Err(error) = backend.set_app_volume(&session.identity, 1.0) {
+                                    log_backend_operation_error(
+                                        &log,
+                                        routes.backend_name(),
+                                        "restore call-mode app volume",
+                                        Some(&session.identity),
+                                        &error,
+                                    );
+                                }
+                                if let Err(error) = backend.set_app_muted(&session.identity, false)
+                                {
+                                    log_backend_operation_error(
+                                        &log,
+                                        routes.backend_name(),
+                                        "restore call-mode app mute state",
+                                        Some(&session.identity),
+                                        &error,
+                                    );
+                                }
                             }
                             apply_effective_routes(&routes, &config, &log);
                         }
@@ -761,13 +905,13 @@ pub fn run() {
         .ok()
         .and_then(|value| BackendChoice::parse(&value))
         .unwrap_or(config.backend);
-    let backend = audio_engine::create_backend(backend_choice)
-        .map(Arc::<dyn Backend>::from)
-        .unwrap_or_else(|error| {
+    let backend = match audio_engine::create_backend(backend_choice) {
+        Ok(backend) => Arc::<dyn Backend>::from(backend),
+        Err(error) => {
             eprintln!("failed to create audio backend: {error}");
-            let mock: Arc<dyn Backend> = Arc::new(audio_engine::backend::mock::MockBackend::new());
-            mock
-        });
+            return;
+        }
+    };
 
     // Startup recovery and safe mode check before any routing starts.
     let threshold = if config.safe_mode_threshold == 0 {
@@ -874,10 +1018,34 @@ pub fn run() {
 
             // Device hot-plug watcher.
             let watcher_routes = Arc::clone(&routes);
+            let watcher_log = log.clone();
             match DeviceWatcher::start(move |event| {
-                let events = handle_device_event(&watcher_routes, event);
-                if !events.is_empty() {
-                    let _ = handle.emit("route-event", events);
+                let (event_name, device_id) = match &event {
+                    audio_engine::hotplug::DeviceEvent::Removed(id) => ("removed", id.clone()),
+                    audio_engine::hotplug::DeviceEvent::Added(id) => ("added", id.clone()),
+                    audio_engine::hotplug::DeviceEvent::StateChanged { id, state } => {
+                        (if *state == 1 { "added" } else { "removed" }, id.clone())
+                    }
+                };
+                match handle_device_event(&watcher_routes, event) {
+                    Ok(events) if !events.is_empty() => {
+                        let _ = handle.emit("route-event", events);
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        let mut details = BTreeMap::new();
+                        details.insert("device_id".into(), device_id.clone());
+                        details.insert("event".into(), event_name.into());
+                        details.insert("backend".into(), watcher_routes.backend_name().into());
+                        if let Err(log_error) = watcher_log.append_with_details(
+                            LogLevel::Error,
+                            "device-watcher",
+                            &format!("failed to handle {event_name} device {device_id}: {error}"),
+                            details,
+                        ) {
+                            eprintln!("failed to log device event error: {log_error}");
+                        }
+                    }
                 }
             }) {
                 Ok(watcher) => {

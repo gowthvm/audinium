@@ -1,10 +1,10 @@
 <script lang="ts">
   import PageHeader from '../components/PageHeader.svelte';
-  import { invoke, invokeOptional, type RouteState } from '../api';
+  import { invoke, invokeOptional, type BackendCapabilities, type RouteState } from '../api';
   import { humanize } from '../format';
   import { t } from '../i18n/en';
 
-  interface LogEntry { timestamp_ms: number; level: 'info' | 'warn' | 'error'; source: string; message: string }
+  interface LogEntry { timestamp_ms: number; level: 'info' | 'warn' | 'error'; source: string; message: string; details?: Record<string, string> }
   interface BundleEntry { name: string; description: string; content: string }
   interface Bundle { entries: BundleEntry[] }
   interface HealthStep { name: string; passed: boolean; message: string }
@@ -26,6 +26,7 @@
   let health = $state<HealthReport | null>(null);
   let runningHealth = $state(false);
   let system = $state<SystemInfo | null>(null);
+  let backendCapabilities = $state<BackendCapabilities | null>(null);
   let routes = $state<RouteState[]>([]);
   let error = $state('');
 
@@ -70,7 +71,7 @@
   async function runHealth(): Promise<void> {
     runningHealth = true;
     try {
-      health = await invoke<HealthReport>('run_diagnostics_health', { forcedFailure: null });
+      health = await invoke<HealthReport>('run_diagnostics_health');
       error = '';
     } catch (e) {
       error = String(e);
@@ -101,6 +102,8 @@
 
   $effect(() => {
     void invokeOptional<SystemInfo>('get_system_info').then((s) => (system = s));
+    void invokeOptional<BackendCapabilities>('get_backend_capabilities')
+      .then((capabilities) => (backendCapabilities = capabilities));
     void invokeOptional<RouteState[]>('list_routes').then((r) => (routes = r ?? []));
     void loadLogs();
   });
@@ -110,7 +113,7 @@
 {#if system && !system.build_tested}
   <div class="warning" role="status">{t('diag.untested')} ({system.windows_version})</div>
 {/if}
-<div class="tabs" role="tablist" aria-label={t('diag.title')} onkeydown={onTabKeydown}>
+<div class="tabs" role="tablist" aria-label={t('diag.title')} tabindex="-1" onkeydown={onTabKeydown}>
   <button id="tab-logs" class="tab" role="tab" aria-selected={tab === 'logs'} aria-controls="panel-logs" tabindex={tab === 'logs' ? 0 : -1} onclick={() => selectTab('logs')}>{t('diag.logs')}</button>
   <button id="tab-bundle" class="tab" role="tab" aria-selected={tab === 'bundle'} aria-controls="panel-bundle" tabindex={tab === 'bundle' ? 0 : -1} onclick={() => selectTab('bundle')}>{t('diag.bundle')}</button>
   <button id="tab-health" class="tab" role="tab" aria-selected={tab === 'health'} aria-controls="panel-health" tabindex={tab === 'health' ? 0 : -1} onclick={() => selectTab('health')}>{t('diag.health')}</button>
@@ -138,11 +141,16 @@
     {:else}
       <ul class="logs">
         {#each logs as entry, i (`${entry.timestamp_ms}-${entry.source}-${entry.message}-${i}`)}
-          <li class="log" class:error-line={entry.level === 'error'} class:warn-line={entry.level === 'warn'}>
+          <li class={`log ${entry.level === 'error' ? 'error-line' : ''} ${entry.level === 'warn' ? 'warn-line' : ''}`}>
             <span class="time">{new Date(entry.timestamp_ms).toLocaleTimeString()}</span>
             <span class="level">{entry.level}</span>
             <span class="source">{entry.source}</span>
-            <span>{entry.message}</span>
+            <span>
+              {entry.message}
+              {#if entry.details && Object.keys(entry.details).length > 0}
+                <small class="details">{Object.entries(entry.details).map(([key, value]) => `${key}=${value}`).join(' · ')}</small>
+              {/if}
+            </span>
           </li>
         {/each}
       </ul>
@@ -175,14 +183,14 @@
       <button class="control primary" onclick={runHealth} disabled={runningHealth}>{runningHealth ? t('diag.running') : t('diag.runHealth')}</button>
     </div>
     {#if health}
-      <p class="status" role="status" class:error={!health.passed}>
+      <p class={`status ${!health.passed ? 'error' : ''}`} role="status">
         {health.passed ? t('diag.healthPassed') : `${t('diag.healthFailed')}: ${health.failed_step ? humanize(health.failed_step) : ''}`}
       </p>
       <ul class="rows">
         {#each health.steps as step (step.name)}
           <li class="row">
             <span class="name">{humanize(step.name)}</span>
-            <span class="meta" class:error={!step.passed}>{step.passed ? t('diag.stepPassed') : t('diag.stepFailed')}</span>
+            <span class={`meta ${!step.passed ? 'error' : ''}`}>{step.passed ? t('diag.stepPassed') : t('diag.stepFailed')}</span>
             <span class="meta">{step.message}</span>
           </li>
         {/each}
@@ -193,20 +201,25 @@
 
 <section class="latency">
   <h2>{t('diag.latency')}</h2>
+  {#if backendCapabilities?.latency_is_estimate}
+    <p class="hint">{t('diag.latencyEstimateNote')}</p>
+  {/if}
   {#if routes.length === 0}
     <p class="hint">{t('diag.noRoutes')}</p>
   {:else}
     <ul class="rows">
       <li class="row head">
         <span class="meta">{t('diag.latencyApp')}</span>
-        <span class="meta">{t('diag.latencyValue')}</span>
+        <span class="meta">{t('diag.routeStatus')}</span>
+        <span class="meta">{backendCapabilities?.latency_is_estimate ? t('diag.bufferedEstimate') : t('diag.latencyValue')}</span>
         <span class="meta">{t('diag.dropouts')}</span>
       </li>
-      {#each routes as route (route.app.executable)}
-        <li class="row">
+      {#each routes as route (`${route.app.executable}|${route.app.publisher ?? ''}`)}
+        <li class="row route">
           <span class="name">{humanize(route.app.executable)}</span>
+          <span class="meta">{route.active ? t('diag.active') : t('diag.inactive')}</span>
           <span class="meta">{route.latency_ms != null ? `${route.latency_ms.toFixed(1)} ms` : '—'}</span>
-          <span class="meta">—</span>
+          <span class="meta">{t('diag.notReported')}</span>
         </li>
       {/each}
     </ul>
@@ -228,7 +241,9 @@
   .log.error-line { color: var(--danger); }
   .log.warn-line { color: var(--ink-primary); }
   .time, .source { color: var(--ink-secondary); }
+  .details { display: block; overflow-wrap: anywhere; color: var(--ink-secondary); }
   .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--space-3); padding: var(--space-2) 0; border-top: var(--rule-width) solid var(--rule); font-size: var(--text-sm); }
+  .latency .row.route, .latency .row.head { grid-template-columns: 1fr 1fr 1fr 1fr; }
   .row.head { border-top: none; padding-bottom: 0; }
   .name { font-family: var(--font-display); }
   .latency { margin-top: var(--space-6); }

@@ -19,6 +19,7 @@ struct MockState {
     latency: HashMap<String, f32>,
     default_device: Option<String>,
     fan_out: bool,
+    fail_next_control: bool,
 }
 
 /// In-memory backend for tests. Thread-safe.
@@ -108,6 +109,12 @@ impl MockBackend {
     pub fn set_latency(&self, app: &AppIdentity, latency_ms: f32) -> Result<()> {
         let mut state = self.lock()?;
         state.latency.insert(app.key(), latency_ms);
+        Ok(())
+    }
+
+    /// Make the next per-app control operation fail (for rollback tests).
+    pub fn fail_next_control(&self) -> Result<()> {
+        self.lock()?.fail_next_control = true;
         Ok(())
     }
 
@@ -224,6 +231,10 @@ impl Backend for MockBackend {
 
     fn set_app_volume(&self, app: &AppIdentity, volume: f32) -> Result<()> {
         let mut state = self.lock()?;
+        if state.fail_next_control {
+            state.fail_next_control = false;
+            return Err(Error::Backend("injected control failure".into()));
+        }
         if Self::find_session(&state, app).is_none() {
             return Err(Error::SessionNotFound(app.executable.clone()));
         }
@@ -233,6 +244,10 @@ impl Backend for MockBackend {
 
     fn set_app_muted(&self, app: &AppIdentity, muted: bool) -> Result<()> {
         let mut state = self.lock()?;
+        if state.fail_next_control {
+            state.fail_next_control = false;
+            return Err(Error::Backend("injected control failure".into()));
+        }
         if Self::find_session(&state, app).is_none() {
             return Err(Error::SessionNotFound(app.executable.clone()));
         }
@@ -242,6 +257,10 @@ impl Backend for MockBackend {
 
     fn set_app_paused(&self, app: &AppIdentity, paused: bool) -> Result<()> {
         let mut state = self.lock()?;
+        if state.fail_next_control {
+            state.fail_next_control = false;
+            return Err(Error::Backend("injected control failure".into()));
+        }
         if Self::find_session(&state, app).is_none() {
             return Err(Error::SessionNotFound(app.executable.clone()));
         }
@@ -256,6 +275,10 @@ impl Backend for MockBackend {
 
     fn set_app_gain(&self, app: &AppIdentity, gain_db: f32) -> Result<()> {
         let mut state = self.lock()?;
+        if state.fail_next_control {
+            state.fail_next_control = false;
+            return Err(Error::Backend("injected control failure".into()));
+        }
         if Self::find_session(&state, app).is_none() {
             return Err(Error::SessionNotFound(app.executable.clone()));
         }

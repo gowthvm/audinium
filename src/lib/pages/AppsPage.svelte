@@ -1,6 +1,6 @@
 <script lang="ts">
   import PageHeader from '../components/PageHeader.svelte';
-  import { hasTauri, invoke, listen, type AudioSession, type DeviceInfo, type RouteState } from '../api';
+  import { hasTauri, invoke, listen, type AppIdentity, type AudioSession, type DeviceInfo, type RouteState } from '../api';
   import { humanize } from '../format';
   import { t } from '../i18n/en';
 
@@ -15,12 +15,20 @@
   let announce = $state('');
   let loadError = $state('');
 
+  function identityKey(identity: AppIdentity): string {
+    return `${identity.executable.toLowerCase()}|${identity.publisher?.trim().toLowerCase() ?? ''}`;
+  }
+
   function defaultDeviceId(): string {
     return devices.find((d) => d.is_default)?.id ?? devices[0]?.id ?? '';
   }
 
   function routeFor(session: AudioSession): RouteState | undefined {
-    return routes.find((r) => r.app.executable === session.identity.executable);
+    return routes.find((r) =>
+      r.app.executable === session.identity.executable &&
+      (!r.app.publisher || !session.identity.publisher ||
+        r.app.publisher.toLowerCase() === session.identity.publisher.toLowerCase()),
+    );
   }
 
   /** Select value: "" means the app uses the system default device. */
@@ -33,6 +41,15 @@
   function currentDevice(session: AudioSession): string {
     const route = routeFor(session);
     return route?.device_id ?? session.device_id ?? defaultDeviceId();
+  }
+
+  function deviceIndex(session: AudioSession): number {
+    return Math.max(0, devices.findIndex((device) => device.id === currentDevice(session)));
+  }
+
+  function selectedAppName(): string {
+    const session = sessions.find((item) => identityKey(item.identity) === selectedApp);
+    return session ? appLabel(session.identity) : '';
   }
 
   function appLabel(identity: { executable: string }): string {
@@ -99,9 +116,9 @@
   }
 
   async function onDrop(deviceId: string): Promise<void> {
-    const exe = dragging;
+    const key = dragging;
     dragging = null;
-    const session = sessions.find((s) => s.identity.executable === exe);
+    const session = sessions.find((s) => identityKey(s.identity) === key);
     if (session) await routeApp(session, deviceId === defaultDeviceId() ? '' : deviceId);
   }
 
@@ -110,7 +127,7 @@
       routeNote = t('apps.selectAppFirst');
       return;
     }
-    const session = sessions.find((s) => s.identity.executable === selectedApp);
+    const session = sessions.find((s) => identityKey(s.identity) === selectedApp);
     if (session) void routeApp(session, device.is_default ? '' : device.id);
   }
 
@@ -150,14 +167,13 @@
 {:else if view === 'list'}
   <ul class="rows">
     {#each sessions as session, i (`${session.pid}-${i}`)}
-      {@const value = selectedValue(session)}
-      <li class="row" class:flowing={session.state === 'active' && value !== ''}>
+      <li class={`row ${session.state === 'active' && selectedValue(session) !== '' ? 'flowing' : ''}`}>
         <span class="app-name">{appLabel(session.identity)}</span>
         <span class="device-name">
           {deviceName(currentDevice(session))}
-          {#if value === '' && currentDevice(session) === defaultDeviceId()}<span class="badge">{t('apps.defaultBadge')}</span>{/if}
+          {#if selectedValue(session) === '' && currentDevice(session) === defaultDeviceId()}<span class="badge">{t('apps.defaultBadge')}</span>{/if}
         </span>
-        <div class="meter" aria-hidden="true" class:live={session.state === 'active' && value !== ''}>
+        <div class={`meter ${session.state === 'active' && selectedValue(session) !== '' ? 'live' : ''}`} aria-hidden="true">
           {#each [0, 1, 2, 3, 4] as bar (bar)}
             <span class="bar" style="animation-delay: {bar * 90}ms"></span>
           {/each}
@@ -166,7 +182,7 @@
         <select
           id="route-{session.pid}-{i}"
           class="control"
-          value={value}
+          value={selectedValue(session)}
           onchange={(e) => void routeApp(session, e.currentTarget.value)}
         >
           <option value="">{t('apps.useDefault')}</option>
@@ -183,17 +199,17 @@
     <div class="column">
       {#each sessions as session, i (`${session.pid}-${i}`)}
         <button
-          class="node app"
-          class:selected={selectedApp === session.identity.executable}
+          class={`node app ${selectedApp === identityKey(session.identity) ? 'selected' : ''}`}
           draggable="true"
-          aria-pressed={selectedApp === session.identity.executable}
+          aria-pressed={selectedApp === identityKey(session.identity)}
           onclick={() => {
-            selectedApp = selectedApp === session.identity.executable ? null : session.identity.executable;
+            const key = identityKey(session.identity);
+            selectedApp = selectedApp === key ? null : key;
             routeNote = '';
           }}
           ondragstart={() => {
-            dragging = session.identity.executable;
-            selectedApp = session.identity.executable;
+            dragging = identityKey(session.identity);
+            selectedApp = identityKey(session.identity);
           }}
           ondragend={() => (dragging = null)}
         >
@@ -210,21 +226,18 @@
       style="height: {graphHeight}px"
     >
       {#each sessions as session, i (`${session.pid}-${i}`)}
-        {@const deviceIndex = Math.max(0, devices.findIndex((d) => d.id === currentDevice(session)))}
         <path
-          class="line"
-          class:live={session.state === 'active' && selectedValue(session) !== ''}
-          d="M 0 {28 + i * 68} C 100 {28 + i * 68}, 100 {28 + deviceIndex * 68}, 200 {28 + deviceIndex * 68}"
+          class={`line ${session.state === 'active' && selectedValue(session) !== '' ? 'live' : ''}`}
+          d="M 0 {28 + i * 68} C 100 {28 + i * 68}, 100 {28 + deviceIndex(session) * 68}, 200 {28 + deviceIndex(session) * 68}"
         />
       {/each}
     </svg>
     <div class="column devices">
       {#each devices as device (device.id)}
         <button
-          class="node device"
-          class:default={device.is_default}
+          class={`node device ${device.is_default ? 'default' : ''}`}
           aria-label={selectedApp
-            ? t('apps.routedToDevice', { app: humanize(selectedApp), device: device.name })
+            ? t('apps.routedToDevice', { app: selectedAppName(), device: device.name })
             : device.name}
           onclick={() => chooseDevice(device)}
           ondragover={(e) => e.preventDefault()}

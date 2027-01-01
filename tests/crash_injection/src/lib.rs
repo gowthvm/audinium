@@ -226,6 +226,7 @@ impl Backend for FileBackend {
             supports_fan_out: false,
             supports_per_app_controls: false,
             reports_latency: false,
+            latency_is_estimate: false,
         }
     }
 }

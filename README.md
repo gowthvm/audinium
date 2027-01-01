@@ -39,7 +39,7 @@ Download the latest release from [GitHub Releases](https://github.com/gowthvm/au
 
 ## Configuration summary
 
-Config is human-readable JSON at `%LOCALAPPDATA%\Audinium\config.json`. Profiles live in `%LOCALAPPDATA%\Audinium\profiles\<name>.json`. The journal is in `%LOCALAPPDATA%\Audinium\journal\journal.jsonl` and the event log in `%LOCALAPPDATA%\Audinium\logs\audinium.log`.
+Config is human-readable JSON at `%LOCALAPPDATA%\Audinium\config.json`. Before replacing a valid config, Audinium preserves it at `%LOCALAPPDATA%\Audinium\config.json.bak`. Profiles live in `%LOCALAPPDATA%\Audinium\profiles\<name>.json`. The journal is in `%LOCALAPPDATA%\Audinium\journal\journal.jsonl` and the event log in `%LOCALAPPDATA%\Audinium\logs\audinium.log` (JSONL with structured route context).
 
 Key settings: `theme`, `backend` (`capture_render` default, `policy_config` alternative), `safe_mode_threshold` (default 3), `log_retention_days` (default 14), `start_with_windows` (default false), `hotkeys`, `notifications`, `tray`, `call_mode`, `routes`, `profiles`, `schedules`.
 
@@ -86,8 +86,10 @@ node scripts/check-i18n.mjs
 Crash injection suite (500 iterations):
 
 ```
-cargo run --release --manifest-path tests/crash_injection/Cargo.toml --bin crash-harness -- --iterations 500
+cargo run --release --locked --manifest-path tests/crash_injection/Cargo.toml --bin crash-harness -- --iterations 500
 ```
+
+Tagged builds are published as GitHub prereleases first. Follow the [release process](docs/release-process.md) before promoting a build to a full release.
 
 ## Supported Windows builds
 
@@ -96,7 +98,7 @@ Target: Windows 10 2004+ and Windows 11, x64. The app shows a warning when the c
 ## Known limitations
 
 - The per-app endpoint backend (`policy_config`) uses an undocumented Windows API. It can change in any Windows update. The default backend is capture-and-re-render (`capture_render`).
-- Capture-and-re-render adds latency (measured and logged per route). Audible output and real latency are pending human verification.
+- Capture-and-re-render adds latency; Diagnostics reports an estimated software-buffering value, not acoustic end-to-end latency. Audible output and real latency are pending human verification.
 - Fan-out (one app to several devices) returns a typed error unless the backend supports it.
 - Google Meet call detection uses the browser's active audio session, not the tab title.
 - Start with Windows uses the current user's Run registry key.

@@ -63,6 +63,14 @@ export interface RouteState {
   latency_ms?: number;
 }
 
+export interface BackendCapabilities {
+  name: string;
+  supports_fan_out: boolean;
+  supports_per_app_controls: boolean;
+  reports_latency: boolean;
+  latency_is_estimate: boolean;
+}
+
 export interface AppConfig {
   schema_version: number;
   theme: 'system' | 'dark' | 'light';

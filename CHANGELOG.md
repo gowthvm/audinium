@@ -34,6 +34,24 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Reliability
+
+- Route changes now roll back the prior route when a backend control or latency query fails, and route-removal failures no longer discard tracked state.
+- Diagnostics health checks restore only the app they temporarily route, preserving all unrelated user routes.
+- Health-check route changes are journaled for crash recovery.
+- Valid configuration replacements preserve the previous config in `config.json.bak`; config and direct route requests reject duplicate routes/devices and non-finite values.
+- Route status now reflects whether its app session still exists, and route-attempt logs include structured app, device, backend, outcome, duration, and latency context.
+- Capture/render failures are surfaced through route diagnostics and restore the app's original mute state; displayed latency is explicitly a software-buffer estimate.
+- CI now runs the existing 500-iteration crash-recovery injection suite.
+
+### Release process
+
+- Tag builds are staged as GitHub prereleases; configured Windows signing now covers and verifies the app, watchdog, and installer before checksums are generated.
+
+### UI
+
+- Removed deprecated Svelte class/constant syntax and addressed the Diagnostics tablist focus warning.
+
 ### Added
 
 - Crash safety: a write-ahead journal, a watchdog process, panic restore (hotkey and tray), a safe-mode banner, and startup recovery.

@@ -5,6 +5,7 @@
 //! returns a clear, typed error for invalid files.
 
 use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -398,38 +399,24 @@ impl AppConfig {
             ));
         }
         self.hotkeys.validate()?;
-        if !(0.0..=1.0).contains(&self.call_mode.lower_others_to) {
-            return Err(Error::Config(
-                "call_mode.lower_others_to must be between 0 and 1".into(),
-            ));
-        }
-        for rule in &self.call_mode.rules {
-            if rule.executable.trim().is_empty() {
-                return Err(Error::Config("call rule executable cannot be empty".into()));
-            }
-            if !matches!(rule.kind.as_str(), "active_session" | "process_only") {
-                return Err(Error::Config(format!(
-                    "call rule for {} has unknown kind '{}' (use active_session or process_only)",
-                    rule.executable, rule.kind
-                )));
-            }
-        }
-        for route in &self.routes {
-            validate_route(route)?;
-        }
+        validate_call_mode(&self.call_mode, "call_mode")?;
+        validate_routes(&self.routes, "routes")?;
         for (name, profile) in &self.profiles {
             if name.trim().is_empty() {
                 return Err(Error::Config("profile name cannot be empty".into()));
             }
-            for route in &profile.routes {
-                validate_route(route)?;
-            }
+            validate_routes(&profile.routes, &format!("profile '{name}' routes"))?;
             if let Some(call) = &profile.call_mode {
-                if !(0.0..=1.0).contains(&call.lower_others_to) {
-                    return Err(Error::Config(format!(
-                        "profile '{name}': call_mode.lower_others_to must be between 0 and 1"
-                    )));
-                }
+                validate_call_mode(call, &format!("profile '{name}' call_mode"))?;
+            }
+            if profile
+                .fallback_device_id
+                .as_deref()
+                .is_some_and(|id| id.trim().is_empty())
+            {
+                return Err(Error::Config(format!(
+                    "profile '{name}': fallback_device_id cannot be empty"
+                )));
             }
         }
         if let Some(active) = &self.active_profile {
@@ -482,6 +469,11 @@ impl AppConfig {
         dir.join("config.json")
     }
 
+    /// Path to the previous valid config snapshot.
+    pub fn backup_path_in(dir: &Path) -> PathBuf {
+        dir.join("config.json.bak")
+    }
+
     /// Load from `dir/config.json`; a missing file yields defaults.
     pub fn load(dir: &Path) -> Result<Self> {
         let path = Self::path_in(dir);
@@ -497,7 +489,17 @@ impl AppConfig {
     pub fn save(&self, dir: &Path) -> Result<()> {
         self.validate()?;
         std::fs::create_dir_all(dir)?;
-        atomic_write(&Self::path_in(dir), self.to_json()?.as_bytes())
+        let current_path = Self::path_in(dir);
+        if let Ok(previous) = std::fs::read(&current_path) {
+            if std::str::from_utf8(&previous)
+                .ok()
+                .and_then(|text| Self::from_json(text).ok())
+                .is_some()
+            {
+                atomic_write(&Self::backup_path_in(dir), &previous)?;
+            }
+        }
+        atomic_write(&current_path, self.to_json()?.as_bytes())
     }
 
     /// Export the full config to a chosen file.
@@ -540,7 +542,53 @@ impl AppConfig {
     }
 }
 
-fn validate_route(route: &RouteConfig) -> Result<()> {
+fn validate_routes(routes: &[RouteConfig], field: &str) -> Result<()> {
+    let mut identities = HashSet::with_capacity(routes.len());
+    for route in routes {
+        validate_route(route)?;
+        if !identities.insert(route.app.key()) {
+            return Err(Error::Config(format!(
+                "{field} contains duplicate route for {}",
+                route.app.executable
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_call_mode(call_mode: &CallModeConfig, field: &str) -> Result<()> {
+    if !call_mode.lower_others_to.is_finite() || !(0.0..=1.0).contains(&call_mode.lower_others_to) {
+        return Err(Error::Config(format!(
+            "{field}.lower_others_to must be between 0 and 1"
+        )));
+    }
+    for rule in &call_mode.rules {
+        if rule.executable.trim().is_empty() {
+            return Err(Error::Config(format!(
+                "{field} rule executable cannot be empty"
+            )));
+        }
+        if rule
+            .publisher
+            .as_deref()
+            .is_some_and(|publisher| publisher.trim().is_empty())
+        {
+            return Err(Error::Config(format!(
+                "{field} rule publisher cannot be empty"
+            )));
+        }
+        if !matches!(rule.kind.as_str(), "active_session" | "process_only") {
+            return Err(Error::Config(format!(
+                "{field} rule for {} has unknown kind '{}' (use active_session or process_only)",
+                rule.executable, rule.kind
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validate a single route independently of its containing config.
+pub fn validate_route(route: &RouteConfig) -> Result<()> {
     if route.app.executable.trim().is_empty() {
         return Err(Error::Config("route app executable cannot be empty".into()));
     }
@@ -550,15 +598,21 @@ fn validate_route(route: &RouteConfig) -> Result<()> {
             route.app.executable
         )));
     }
-    if !(0.0..=1.0).contains(&route.volume) {
+    if !route.volume.is_finite() || !(0.0..=1.0).contains(&route.volume) {
         return Err(Error::Config(format!(
             "route for {}: volume must be between 0 and 1",
             route.app.executable
         )));
     }
-    if route.gain_db < -60.0 || route.gain_db > 24.0 {
+    if !route.gain_db.is_finite() || route.gain_db < -60.0 || route.gain_db > 24.0 {
         return Err(Error::Config(format!(
             "route for {}: gain_db must be between -60 and 24",
+            route.app.executable
+        )));
+    }
+    if !route.latency_compensation_ms.is_finite() {
+        return Err(Error::Config(format!(
+            "route for {}: latency_compensation_ms must be finite",
             route.app.executable
         )));
     }
@@ -658,5 +712,50 @@ mod tests {
             ThemeSetting::Light
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_preserves_the_previous_valid_config() {
+        let dir = temp_dir("backup");
+        let mut previous = AppConfig::default();
+        previous.theme = ThemeSetting::Dark;
+        previous.save(&dir).expect("save initial config");
+
+        let mut next = AppConfig::default();
+        next.theme = ThemeSetting::Light;
+        next.save(&dir).expect("save updated config");
+
+        let backup_text =
+            std::fs::read_to_string(AppConfig::backup_path_in(&dir)).expect("read backup");
+        let backup = AppConfig::from_json(&backup_text).expect("valid backup config");
+        assert_eq!(backup.theme, ThemeSetting::Dark);
+        assert_eq!(
+            AppConfig::load(&dir).expect("load current").theme,
+            ThemeSetting::Light
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validation_rejects_duplicate_routes_and_non_finite_values() {
+        let app = AppIdentity::new("spotify.exe", None);
+        let mut config = AppConfig::default();
+        config.routes.push(RouteConfig::new(app.clone(), "dev-a"));
+        config.routes.push(RouteConfig::new(app, "dev-b"));
+        assert!(config
+            .validate()
+            .expect_err("duplicate route")
+            .to_string()
+            .contains("duplicate route"));
+
+        let mut route = RouteConfig::new(AppIdentity::new("music.exe", None), "dev-a");
+        route.latency_compensation_ms = f32::NAN;
+        let mut config = AppConfig::default();
+        config.routes.push(route);
+        assert!(config
+            .validate()
+            .expect_err("non-finite latency")
+            .to_string()
+            .contains("must be finite"));
     }
 }

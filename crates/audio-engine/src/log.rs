@@ -1,6 +1,7 @@
 //! In-app event log. Every routing and recovery action is appended with a
 //! timestamp and reason.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,9 @@ pub struct LogEntry {
     pub source: String,
     /// Human-readable message.
     pub message: String,
+    /// Structured context for filtering and correlation.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub details: BTreeMap<String, String>,
 }
 
 /// Current time in milliseconds since the Unix epoch.
@@ -68,11 +72,23 @@ impl EventLog {
 
     /// Append an entry.
     pub fn append(&self, level: LogLevel, source: &str, message: &str) -> Result<LogEntry> {
+        self.append_with_details(level, source, message, BTreeMap::new())
+    }
+
+    /// Append an entry with structured context fields.
+    pub fn append_with_details(
+        &self,
+        level: LogLevel,
+        source: &str,
+        message: &str,
+        details: BTreeMap<String, String>,
+    ) -> Result<LogEntry> {
         let entry = LogEntry {
             timestamp_ms: now_ms(),
             level,
             source: source.to_string(),
             message: message.to_string(),
+            details,
         };
         let _guard = self
             .lock
@@ -170,14 +186,31 @@ mod tests {
         log.append(LogLevel::Info, "test", "first").expect("append");
         log.append(LogLevel::Warn, "recovery", "second")
             .expect("append");
+        let mut details = BTreeMap::new();
+        details.insert("app".into(), "music.exe".into());
+        log.append_with_details(LogLevel::Info, "routing", "route applied", details)
+            .expect("append with details");
         let entries = log.read_all().expect("read");
-        assert_eq!(entries.len(), 2);
+        assert_eq!(entries.len(), 3);
         assert_eq!(entries[0].message, "first");
         assert_eq!(entries[1].level, LogLevel::Warn);
         assert!(entries[0].timestamp_ms > 0);
+        assert_eq!(
+            entries[2].details.get("app").map(String::as_str),
+            Some("music.exe")
+        );
         let recent = log.recent(1).expect("recent");
         assert_eq!(recent.len(), 1);
-        assert_eq!(recent[0].message, "second");
+        assert_eq!(recent[0].message, "route applied");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_entries_without_details_still_load() {
+        let entry: LogEntry = serde_json::from_str(
+            r#"{"timestamp_ms":1,"level":"info","source":"routing","message":"legacy"}"#,
+        )
+        .expect("legacy log entry");
+        assert!(entry.details.is_empty());
     }
 }

@@ -232,6 +232,7 @@ impl Backend for PolicyConfigBackend {
             supports_fan_out: false,
             supports_per_app_controls: true,
             reports_latency: false,
+            latency_is_estimate: false,
         }
     }
 }

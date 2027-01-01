@@ -55,14 +55,13 @@
 {:else}
   <ul class="rows">
     {#each Object.entries(config.profiles) as [profileName, profile] (profileName)}
-      {@const active = config.active_profile === profileName}
       <li class="item">
         <div class="row">
           <span class="name">{profileName}</span>
           <span class="meta">{profile.routes.length === 1 ? t('profiles.routesOne') : t('profiles.routesMany', { count: profile.routes.length })}</span>
-          <span>{#if active}<span class="badge">{t('profiles.active')}</span>{/if}</span>
+          <span>{#if config.active_profile === profileName}<span class="badge">{t('profiles.active')}</span>{/if}</span>
           <div class="actions">
-            <button class="control" onclick={() => act('switch_profile', { name: profileName })} disabled={active}>{t('profiles.switch')}</button>
+            <button class="control" onclick={() => act('switch_profile', { name: profileName })} disabled={config.active_profile === profileName}>{t('profiles.switch')}</button>
             <button class="control danger" onclick={() => (confirmDelete = profileName)} disabled={confirmDelete === profileName}>{t('profiles.delete')}</button>
           </div>
         </div>
