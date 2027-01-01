@@ -53,15 +53,23 @@
     display: block;
     width: 100%;
     text-align: left;
+    min-height: 36px;
     padding: var(--space-2) var(--space-5);
     font-size: var(--text-sm);
     color: var(--ink-secondary);
     border-left: 2px solid transparent;
-    transition: color var(--motion-fast) ease;
+    transition:
+      color var(--motion-fast) ease,
+      background-color var(--motion-fast) ease;
   }
 
   .item:hover {
     color: var(--ink-primary);
+    background: var(--bg-raised);
+  }
+
+  .item:active {
+    background: var(--rule);
   }
 
   .item.active {

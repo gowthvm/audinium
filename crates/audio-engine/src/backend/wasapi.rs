@@ -40,23 +40,37 @@ const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
 
 /// COM initialization guard for the current thread.
 #[cfg(windows)]
-pub struct ComGuard;
+pub struct ComGuard {
+    /// True only when this guard initialized COM on the thread and must
+    /// uninitialize it on drop.
+    initialized: bool,
+}
 
 #[cfg(windows)]
 impl ComGuard {
-    /// Initialize COM as multithreaded on the calling thread.
+    /// Initialize COM as multithreaded on the calling thread. If the thread
+    /// already has a COM apartment (for example a Tauri command thread), reuse
+    /// it and do not uninitialize on drop.
     pub fn new() -> Result<Self> {
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        if hr.is_ok() {
+            return Ok(ComGuard { initialized: true });
+        }
+        if hr == windows::Win32::Foundation::RPC_E_CHANGED_MODE {
+            return Ok(ComGuard { initialized: false });
+        }
         hr.ok()
-            .map_err(|e| Error::Platform(format!("CoInitializeEx failed: {e}")))?;
-        Ok(ComGuard)
+            .map(|_| ComGuard { initialized: true })
+            .map_err(|e| Error::Platform(format!("CoInitializeEx failed: {e}")))
     }
 }
 
 #[cfg(windows)]
 impl Drop for ComGuard {
     fn drop(&mut self) {
-        unsafe { CoUninitialize() };
+        if self.initialized {
+            unsafe { CoUninitialize() };
+        }
     }
 }
 

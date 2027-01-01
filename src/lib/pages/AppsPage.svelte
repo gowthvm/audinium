@@ -1,14 +1,17 @@
 <script lang="ts">
   import PageHeader from '../components/PageHeader.svelte';
-  import { invoke, invokeOptional, listen, type AudioSession, type DeviceInfo, type RouteState } from '../api';
+  import { hasTauri, invoke, listen, type AudioSession, type DeviceInfo, type RouteState } from '../api';
+  import { humanize } from '../format';
   import { t } from '../i18n/en';
 
   let sessions = $state<AudioSession[]>([]);
   let devices = $state<DeviceInfo[]>([]);
   let routes = $state<RouteState[]>([]);
-  let choices = $state<Record<string, string>>({});
   let view = $state<'list' | 'graph'>('list');
+  let loading = $state(true);
   let dragging = $state<string | null>(null);
+  let selectedApp = $state<string | null>(null);
+  let routeNote = $state('');
   let announce = $state('');
   let loadError = $state('');
 
@@ -16,36 +19,57 @@
     return devices.find((d) => d.is_default)?.id ?? devices[0]?.id ?? '';
   }
 
+  function routeFor(session: AudioSession): RouteState | undefined {
+    return routes.find((r) => r.app.executable === session.identity.executable);
+  }
+
+  /** Select value: "" means the app uses the system default device. */
+  function selectedValue(session: AudioSession): string {
+    const route = routeFor(session);
+    if (!route || route.device_id === defaultDeviceId()) return '';
+    return route.device_id;
+  }
+
   function currentDevice(session: AudioSession): string {
-    const route = routes.find((r) => r.app.executable === session.identity.executable);
+    const route = routeFor(session);
     return route?.device_id ?? session.device_id ?? defaultDeviceId();
   }
 
   function appLabel(identity: { executable: string }): string {
-    const base = identity.executable.replace(/\.exe$/i, '');
-    return base.charAt(0).toUpperCase() + base.slice(1);
+    return humanize(identity.executable);
   }
 
   function deviceName(id: string): string {
     return devices.find((d) => d.id === id)?.name ?? id;
   }
 
+  let otherDevices = $derived(devices.filter((d) => d.id !== defaultDeviceId()));
+  let rowCount = $derived(Math.max(sessions.length, devices.length, 1));
+  let graphHeight = $derived(rowCount * 68);
+
   async function refresh(): Promise<void> {
-    const [s, d, r] = await Promise.all([
-      invokeOptional<AudioSession[]>('list_sessions'),
-      invokeOptional<DeviceInfo[]>('list_devices'),
-      invokeOptional<RouteState[]>('list_routes'),
-    ]);
-    if (s) sessions = s;
-    if (d) devices = d;
-    if (r) routes = r;
+    try {
+      const [s, d, r] = await Promise.all([
+        invoke<AudioSession[]>('list_sessions'),
+        invoke<DeviceInfo[]>('list_devices'),
+        invoke<RouteState[]>('list_routes'),
+      ]);
+      sessions = s;
+      devices = d;
+      routes = r;
+      loadError = '';
+    } catch (error) {
+      // Browser preview has no Tauri runtime; keep the empty states quiet there.
+      if (hasTauri()) loadError = String(error);
+    }
+    loading = false;
   }
 
   async function routeApp(session: AudioSession, deviceId: string): Promise<void> {
-    if (!deviceId) return;
     try {
-      if (deviceId === defaultDeviceId()) {
+      if (!deviceId || deviceId === defaultDeviceId()) {
         await invoke('remove_route', { app: session.identity });
+        routeNote = t('apps.routedDefault', { app: appLabel(session.identity) });
       } else {
         await invoke('route_app', {
           request: {
@@ -61,8 +85,13 @@
             extra_device_ids: [],
           },
         });
+        routeNote = t('apps.routedTo', {
+          app: appLabel(session.identity),
+          device: deviceName(deviceId),
+        });
       }
-      announce = `${session.identity.executable} -> ${deviceName(deviceId)}`;
+      announce = routeNote;
+      loadError = '';
       await refresh();
     } catch (error) {
       loadError = String(error);
@@ -73,7 +102,16 @@
     const exe = dragging;
     dragging = null;
     const session = sessions.find((s) => s.identity.executable === exe);
-    if (session) await routeApp(session, deviceId);
+    if (session) await routeApp(session, deviceId === defaultDeviceId() ? '' : deviceId);
+  }
+
+  function chooseDevice(device: DeviceInfo): void {
+    if (!selectedApp) {
+      routeNote = t('apps.selectAppFirst');
+      return;
+    }
+    const session = sessions.find((s) => s.identity.executable === selectedApp);
+    if (session) void routeApp(session, device.is_default ? '' : device.id);
   }
 
   $effect(() => {
@@ -87,38 +125,52 @@
 
 <PageHeader title={t('apps.title')} subtitle={t('apps.subtitle')} />
 <div class="toolbar">
-  <button class="control" onclick={() => (view = view === 'list' ? 'graph' : 'list')}>
+  <button
+    class="control"
+    aria-pressed={view === 'graph'}
+    onclick={() => {
+      view = view === 'list' ? 'graph' : 'list';
+      selectedApp = null;
+      routeNote = '';
+    }}
+  >
     {view === 'list' ? t('apps.viewGraph') : t('apps.viewList')}
   </button>
   {#if loadError}<span class="error" role="alert">{loadError}</span>{/if}
 </div>
+<p class="note" role="status">{routeNote}</p>
 <p class="sr-live" aria-live="polite">{announce}</p>
 
-{#if sessions.length === 0}
+{#if loading}
+  <p class="hint">{t('apps.loading')}</p>
+{:else if loadError && sessions.length === 0}
+  <div class="empty">{t('apps.loadFailed')}</div>
+{:else if sessions.length === 0}
   <div class="empty">{t('apps.empty')}</div>
 {:else if view === 'list'}
   <ul class="rows">
-    {#each sessions as session (session.pid)}
-      {@const selected = choices[session.identity.executable] ?? currentDevice(session)}
-      <li class="row" class:flowing={session.state === 'active' && selected !== defaultDeviceId()}>
+    {#each sessions as session, i (`${session.pid}-${i}`)}
+      {@const value = selectedValue(session)}
+      <li class="row" class:flowing={session.state === 'active' && value !== ''}>
         <span class="app-name">{appLabel(session.identity)}</span>
-        <span class="device-name">{deviceName(currentDevice(session))}</span>
-        <div class="meter" aria-hidden="true" class:live={session.state === 'active'}>
+        <span class="device-name">
+          {deviceName(currentDevice(session))}
+          {#if value === '' && currentDevice(session) === defaultDeviceId()}<span class="badge">{t('apps.defaultBadge')}</span>{/if}
+        </span>
+        <div class="meter" aria-hidden="true" class:live={session.state === 'active' && value !== ''}>
           {#each [0, 1, 2, 3, 4] as bar (bar)}
             <span class="bar" style="animation-delay: {bar * 90}ms"></span>
           {/each}
         </div>
-        <label class="sr-only" for="route-{session.pid}">{t('apps.device')}</label>
+        <label class="sr-only" for="route-{session.pid}-{i}">{t('apps.device')}</label>
         <select
-          id="route-{session.pid}"
+          id="route-{session.pid}-{i}"
           class="control"
-          value={selected}
-          onchange={(e) => {
-            choices = { ...choices, [session.identity.executable]: e.currentTarget.value };
-            void routeApp(session, e.currentTarget.value);
-          }}
+          value={value}
+          onchange={(e) => void routeApp(session, e.currentTarget.value)}
         >
-          {#each devices as device (device.id)}
+          <option value="">{t('apps.useDefault')}</option>
+          {#each otherDevices as device (device.id)}
             <option value={device.id}>{device.name}</option>
           {/each}
         </select>
@@ -129,36 +181,60 @@
   <p class="hint">{t('apps.dragHint')}</p>
   <div class="graph">
     <div class="column">
-      {#each sessions as session (session.pid)}
+      {#each sessions as session, i (`${session.pid}-${i}`)}
         <button
           class="node app"
+          class:selected={selectedApp === session.identity.executable}
           draggable="true"
-          ondragstart={() => (dragging = session.identity.executable)}
+          aria-pressed={selectedApp === session.identity.executable}
+          onclick={() => {
+            selectedApp = selectedApp === session.identity.executable ? null : session.identity.executable;
+            routeNote = '';
+          }}
+          ondragstart={() => {
+            dragging = session.identity.executable;
+            selectedApp = session.identity.executable;
+          }}
           ondragend={() => (dragging = null)}
         >
-          {appLabel(session.identity)}
+          <span class="node-label">{appLabel(session.identity)}</span>
+          {#if selectedValue(session) === ''}<span class="badge">{t('apps.defaultBadge')}</span>{/if}
         </button>
       {/each}
     </div>
-    <svg class="lines" aria-hidden="true" viewBox="0 0 200 400" preserveAspectRatio="none">
-      {#each sessions as session, i (session.pid)}
+    <svg
+      class="lines"
+      aria-hidden="true"
+      viewBox="0 0 200 {graphHeight}"
+      preserveAspectRatio="none"
+      style="height: {graphHeight}px"
+    >
+      {#each sessions as session, i (`${session.pid}-${i}`)}
         {@const deviceIndex = Math.max(0, devices.findIndex((d) => d.id === currentDevice(session)))}
         <path
           class="line"
-          class:live={session.state === 'active' && currentDevice(session) !== defaultDeviceId()}
-          d="M 0 {30 + i * 70} C 100 {30 + i * 70}, 100 {30 + deviceIndex * 70}, 200 {30 + deviceIndex * 70}"
+          class:live={session.state === 'active' && selectedValue(session) !== ''}
+          d="M 0 {28 + i * 68} C 100 {28 + i * 68}, 100 {28 + deviceIndex * 68}, 200 {28 + deviceIndex * 68}"
         />
       {/each}
     </svg>
-    <div class="column">
+    <div class="column devices">
       {#each devices as device (device.id)}
         <button
           class="node device"
           class:default={device.is_default}
+          aria-label={selectedApp
+            ? t('apps.routedToDevice', { app: humanize(selectedApp), device: device.name })
+            : device.name}
+          onclick={() => chooseDevice(device)}
           ondragover={(e) => e.preventDefault()}
-          ondrop={() => onDrop(device.id)}
+          ondrop={(e) => {
+            e.preventDefault();
+            void onDrop(device.id);
+          }}
         >
-          {device.name}
+          <span class="node-label">{device.name}</span>
+          {#if device.is_default}<span class="badge">{t('apps.defaultBadge')}</span>{/if}
         </button>
       {/each}
     </div>
@@ -167,13 +243,13 @@
 
 <style>
   .toolbar { display: flex; gap: var(--space-3); align-items: center; margin-top: var(--space-4); }
-  .control { border: var(--rule-width) solid var(--rule); background: var(--bg-base); color: var(--ink-primary); padding: var(--space-1) var(--space-3); font-size: var(--text-sm); border-radius: var(--radius-sm); }
-  .control:focus-visible, .node:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
+  .note { min-height: 20px; margin-top: var(--space-2); color: var(--ink-secondary); font-size: var(--text-sm); }
   .empty, .hint { margin-top: var(--space-5); color: var(--ink-secondary); font-size: var(--text-sm); }
-  .rows { list-style: none; margin: var(--space-5) 0 0; padding: 0; }
+  .rows { list-style: none; margin: var(--space-4) 0 0; padding: 0; }
   .row { display: grid; grid-template-columns: 1fr 1fr 96px 200px; gap: var(--space-4); align-items: center; padding: var(--space-3) 0; border-top: var(--rule-width) solid var(--rule); }
   .app-name { font-family: var(--font-display); font-size: var(--text-md); }
-  .device-name { color: var(--ink-secondary); font-size: var(--text-sm); }
+  .device-name { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-secondary); font-size: var(--text-sm); min-width: 0; }
+  .badge { border: var(--rule-width) solid var(--rule); padding: 1px var(--space-2); color: var(--ink-secondary); font-size: var(--text-xs); white-space: nowrap; }
   .meter { display: flex; align-items: flex-end; gap: 2px; height: 20px; }
   .bar { width: 4px; height: 4px; background: var(--rule); }
   .meter.live .bar { background: var(--accent-live); animation: level 720ms ease-in-out infinite alternate; }
@@ -181,11 +257,17 @@
   .error { color: var(--danger); font-size: var(--text-sm); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .sr-live { position: absolute; width: 1px; height: 1px; overflow: hidden; }
-  .graph { position: relative; display: grid; grid-template-columns: 160px 1fr 200px; gap: var(--space-5); margin-top: var(--space-4); align-items: start; }
-  .column { display: flex; flex-direction: column; gap: var(--space-4); z-index: 1; }
-  .node { border: var(--rule-width) solid var(--rule); background: var(--bg-base); color: var(--ink-primary); padding: var(--space-3); text-align: left; border-radius: var(--radius-sm); cursor: grab; }
+  .graph { position: relative; display: grid; grid-template-columns: 160px 1fr 200px; column-gap: var(--space-5); margin-top: var(--space-4); align-items: start; }
+  .column { display: flex; flex-direction: column; gap: 12px; z-index: 1; }
+  .column.devices { grid-column: 2 / 4; }
+  .node { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: 56px; border: var(--rule-width) solid var(--rule); background: var(--bg-base); color: var(--ink-primary); padding: var(--space-3); text-align: left; border-radius: var(--radius-sm); }
+  .node.app { cursor: grab; }
+  .node:hover { border-color: var(--ink-secondary); background: var(--bg-raised); }
+  .node.app:active { cursor: grabbing; }
+  .node.selected { border-color: var(--ink-primary); background: var(--bg-raised); }
   .node.default { border-color: var(--ink-secondary); }
-  .lines { position: absolute; inset: 0 200px 0 160px; width: calc(100% - 360px); height: 100%; pointer-events: none; }
+  .node-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+  .lines { position: absolute; top: 0; left: 160px; right: 0; width: calc(100% - 160px); pointer-events: none; }
   .line { fill: none; stroke: var(--rule); stroke-width: 1.5; stroke-dasharray: 400; animation: draw var(--motion-medium) both; }
   .line.live { stroke: var(--accent-live); }
   @keyframes draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }

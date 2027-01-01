@@ -395,7 +395,7 @@ pub fn windows_version_string() -> String {
         use windows::core::PCWSTR;
         use windows::Win32::System::Registry::{
             RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
-            REG_SZ,
+            REG_DWORD, REG_SZ,
         };
         unsafe {
             let subkey: Vec<u16> = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
@@ -446,8 +446,28 @@ pub fn windows_version_string() -> String {
                 let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
                 Some(String::from_utf16_lossy(&buffer[..end]))
             };
+            // REG_DWORD values are stored as a 32-bit integer, not a string.
+            let read_dword = |name: &str| -> Option<u32> {
+                let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+                let mut kind = REG_DWORD;
+                let mut value: u32 = 0;
+                let mut size: u32 = std::mem::size_of::<u32>() as u32;
+                if RegQueryValueExW(
+                    key,
+                    PCWSTR(wide.as_ptr()),
+                    None,
+                    Some(&mut kind),
+                    Some((&mut value as *mut u32).cast::<u8>()),
+                    Some(&mut size),
+                )
+                .is_err()
+                {
+                    return None;
+                }
+                Some(value)
+            };
             let mut version = read("CurrentBuildNumber").unwrap_or_else(|| "unknown".into());
-            if let Some(major) = read("CurrentMajorVersionNumber") {
+            if let Some(major) = read_dword("CurrentMajorVersionNumber") {
                 version = format!("{major}.0.{version}");
             }
             let _ = RegCloseKey(key);

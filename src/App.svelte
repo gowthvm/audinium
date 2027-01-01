@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, setContext } from 'svelte';
   import Nav from './lib/components/Nav.svelte';
   import AppsPage from './lib/pages/AppsPage.svelte';
   import DevicesPage from './lib/pages/DevicesPage.svelte';
@@ -17,8 +17,14 @@
     type ThemeOverride,
   } from './lib/theme';
   import { loadThemeOverride, saveThemeOverride } from './lib/settings';
-  import { invoke, invokeOptional, listen } from './lib/api';
+  import { invoke, invokeOptional, listen, type AppConfig, type RouteState } from './lib/api';
+  import { humanize } from './lib/format';
   import { t, type StringKey } from './lib/i18n/en';
+
+  interface UiContext {
+    readonly themeOverride: ThemeOverride;
+    setTheme: (next: ThemeOverride) => void;
+  }
 
   let section = $state<SectionId>('apps');
   let override = $state<ThemeOverride>('system');
@@ -29,8 +35,12 @@
   let paletteOpen = $state(false);
   let paletteQuery = $state('');
   let paletteIndex = $state(0);
+  let paletteInput = $state<HTMLInputElement | undefined>();
+  let paletteTrigger: HTMLElement | null = null;
   let announcement = $state('');
   let panicMessage = $state('');
+  let backendName = $state('');
+  let routedCount = $state(0);
 
   const pages = {
     apps: AppsPage,
@@ -44,11 +54,19 @@
   let label = $derived(themeOverrideLabel(override));
   let Page = $derived(pages[section]);
 
-  interface Command {
-    id: string;
-    label: string;
-    group: string;
-    run: () => void;
+  function backendLabel(name: string): string {
+    if (name === 'capture_render') return t('settings.backendCapture');
+    if (name === 'policy_config') return t('settings.backendPolicy');
+    return humanize(name);
+  }
+
+  async function refreshEngine(): Promise<void> {
+    const [name, routes] = await Promise.all([
+      invokeOptional<string>('get_backend_name'),
+      invokeOptional<RouteState[]>('list_routes'),
+    ]);
+    if (name) backendName = name;
+    if (routes) routedCount = routes.filter((route) => route.active).length;
   }
 
   async function clearSafeMode(): Promise<void> {
@@ -67,22 +85,64 @@
       const count = await invoke<number>('panic_restore');
       panicMessage = String(count);
       announcement = t('palette.panic');
+      await refreshEngine();
     } catch (error) {
       panicMessage = String(error);
     }
   }
 
-  function cycleTheme(): void {
-    override = nextThemeOverride(override);
-    saveThemeOverride(override);
-    announcement = `${t('status.theme')}: ${themeOverrideLabel(override)}`;
+  async function persistConfigTheme(next: ThemeOverride): Promise<void> {
+    const config = await invokeOptional<AppConfig>('get_config');
+    if (config && config.theme !== next) {
+      config.theme = next;
+      await invokeOptional('set_config', { config });
+    }
   }
+
+  function setTheme(next: ThemeOverride): void {
+    override = next;
+    saveThemeOverride(next);
+    announcement = `${t('status.theme')}: ${themeOverrideLabel(next)}`;
+    void persistConfigTheme(next);
+  }
+
+  function cycleTheme(): void {
+    setTheme(nextThemeOverride(override));
+  }
+
+  setContext<UiContext>('audinium-ui', {
+    get themeOverride() {
+      return override;
+    },
+    setTheme,
+  });
 
   function go(target: SectionId): void {
     section = target;
-    paletteOpen = false;
-    paletteQuery = '';
+    closePalette();
     announcement = t(`nav.${target}` as StringKey);
+  }
+
+  function openPalette(): void {
+    paletteTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    paletteQuery = '';
+    paletteIndex = 0;
+    paletteOpen = true;
+  }
+
+  function closePalette(): void {
+    if (!paletteOpen) return;
+    paletteOpen = false;
+    const trigger = paletteTrigger;
+    paletteTrigger = null;
+    trigger?.focus();
+  }
+
+  interface Command {
+    id: string;
+    label: string;
+    group: string;
+    run: () => void;
   }
 
   let commands = $derived<Command[]>([
@@ -92,32 +152,35 @@
       group: t('palette.navigation'),
       run: () => go(id),
     })),
-    { id: 'panic', label: t('palette.panic'), group: t('palette.actions'), run: () => void panicRestore() },
-    { id: 'clear-safe', label: t('palette.clearSafeMode'), group: t('palette.actions'), run: () => void clearSafeMode() },
+    { id: 'panic', label: t('palette.panic'), group: t('palette.actions'), run: () => { closePalette(); void panicRestore(); } },
+    { id: 'clear-safe', label: t('palette.clearSafeMode'), group: t('palette.actions'), run: () => { closePalette(); void clearSafeMode(); } },
     { id: 'theme', label: t('palette.theme'), group: t('palette.actions'), run: cycleTheme },
   ]);
 
   let filtered = $derived(
     commands.filter((c) => c.label.toLowerCase().includes(paletteQuery.trim().toLowerCase())),
   );
+  let activeOptionId = $derived(
+    filtered[paletteIndex] ? `palette-option-${filtered[paletteIndex].id}` : undefined,
+  );
 
   function onKeydown(event: KeyboardEvent): void {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      paletteOpen = !paletteOpen;
-      paletteQuery = '';
-      paletteIndex = 0;
+      if (paletteOpen) closePalette();
+      else openPalette();
       return;
     }
     if (!paletteOpen) return;
     if (event.key === 'Escape') {
-      paletteOpen = false;
+      event.preventDefault();
+      closePalette();
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       paletteIndex = Math.min(paletteIndex + 1, Math.max(0, filtered.length - 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      paletteIndex = Math.max(0, paletteIndex - 1);
+      paletteIndex = Math.max(paletteIndex - 1, 0);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       filtered[paletteIndex]?.run();
@@ -128,6 +191,10 @@
     if (typeof document !== 'undefined') {
       applyDocumentAppearance(theme, reducedMotion);
     }
+  });
+
+  $effect(() => {
+    if (paletteOpen) paletteInput?.focus();
   });
 
   onMount(() => {
@@ -143,6 +210,15 @@
     void invokeOptional<{ safe_mode: boolean }>('get_startup_state').then((state) => {
       if (!cancelled && state) safeMode = state.safe_mode;
     });
+    // The config file is the source of truth for the theme. A fresh browser
+    // preview has no config, so the local stored override stays.
+    void invokeOptional<AppConfig>('get_config').then((config) => {
+      if (cancelled || !config) return;
+      const stored = loadThemeOverride();
+      if (stored === 'system' && (config.theme === 'dark' || config.theme === 'light' || config.theme === 'system')) {
+        override = config.theme;
+      }
+    });
     void readSystemAppearance().then((appearance) => {
       if (cancelled) return;
       systemTheme = appearance.theme;
@@ -152,14 +228,22 @@
     const unlisteners: Array<() => void> = [];
     void listen<number>('panic-restore', (count) => {
       announcement = `${t('palette.panic')} (${count})`;
+      void refreshEngine();
     }).then((fn) => unlisteners.push(fn));
     void listen<unknown>('recovery-event', () => {
       announcement = t('status.safeMode');
+      void refreshEngine();
     }).then((fn) => unlisteners.push(fn));
+    void listen<unknown>('route-event', () => void refreshEngine()).then((fn) => unlisteners.push(fn));
+    void listen<unknown>('profile-switched', () => void refreshEngine()).then((fn) => unlisteners.push(fn));
+
+    void refreshEngine();
+    const engineTimer = window.setInterval(() => void refreshEngine(), 2000);
 
     window.addEventListener('keydown', onKeydown);
     return () => {
       cancelled = true;
+      window.clearInterval(engineTimer);
       window.removeEventListener('keydown', onKeydown);
       unlisteners.forEach((fn) => fn());
     };
@@ -172,7 +256,7 @@
     {#if safeMode}
       <div class="banner" role="alert">
         <span>{t('status.safeMode')}</span>
-        <button class="banner-button" onclick={clearSafeMode} disabled={clearingSafeMode}>{t('status.clearSafeMode')}</button>
+        <button class="control banner-button" onclick={clearSafeMode} disabled={clearingSafeMode}>{t('status.clearSafeMode')}</button>
       </div>
     {/if}
     {#key section}
@@ -180,11 +264,20 @@
     {/key}
   </main>
   <footer class="statusbar">
-    <button class="theme-toggle" onclick={cycleTheme} aria-label="{t('status.theme')}: {label}">
-      {t('status.theme')}: <span class="theme-value">{label}</span>
-    </button>
+    <span class="status-left">
+      <button class="control ghost theme-toggle" onclick={cycleTheme} aria-label="{t('status.theme')}: {label}">
+        {t('status.theme')}: <span class="theme-value">{label}</span>
+      </button>
+      <span class="status-engine" role="status">
+        {#if backendName}
+          {t('status.engine')}: {backendLabel(backendName)}{#if routedCount > 0} · {t('status.routedCount', { count: routedCount })}{/if}
+        {:else}
+          {t('status.engineLoading')}
+        {/if}
+      </span>
+    </span>
     <span class="status-note">
-      <button class="palette-link" onclick={() => (paletteOpen = true)}>{t('status.palette')}</button>
+      <button class="control ghost palette-link" onclick={openPalette}>{t('status.palette')}</button>
       {#if reducedMotion} · {t('status.reducedMotion')}{/if}
       {#if panicMessage} · {panicMessage}{/if}
     </span>
@@ -194,11 +287,16 @@
 <p class="sr-live" aria-live="polite">{announcement}</p>
 
 {#if paletteOpen}
-  <div class="palette-backdrop" role="presentation" onclick={() => (paletteOpen = false)}>
-    <div class="palette" role="dialog" aria-modal="true" aria-label={t('palette.title')} onclick={(e) => e.stopPropagation()}>
+  <div class="palette-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) closePalette(); }}>
+    <div class="palette" role="dialog" aria-modal="true" tabindex="-1" aria-label={t('palette.title')}>
       <h2>{t('palette.title')}</h2>
       <input
-        class="palette-input"
+        bind:this={paletteInput}
+        class="control palette-input"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="palette-list"
+        aria-activedescendant={activeOptionId}
         aria-label={t('palette.placeholder')}
         placeholder={t('palette.placeholder')}
         bind:value={paletteQuery}
@@ -207,10 +305,11 @@
       {#if filtered.length === 0}
         <p class="palette-empty">{t('palette.empty')}</p>
       {:else}
-        <ul class="palette-list" role="listbox">
+        <ul id="palette-list" class="palette-list" role="listbox">
           {#each filtered as command, index (command.id)}
-            <li>
+            <li role="presentation">
               <button
+                id="palette-option-{command.id}"
                 class="palette-item {index === paletteIndex ? 'selected' : ''}"
                 role="option"
                 aria-selected={index === paletteIndex}
@@ -232,22 +331,23 @@
   .content { grid-column: 2; grid-row: 1; overflow: auto; padding: var(--space-6) var(--space-7); }
   .page { animation: page-in var(--motion-medium) both; }
   .banner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-5); padding: var(--space-3) var(--space-4); border: var(--rule-width) solid var(--danger); font-size: var(--text-sm); }
-  .banner-button, .palette-link { border: none; background: none; color: var(--ink-primary); font-size: var(--text-xs); }
-  .banner-button { padding: var(--space-1) var(--space-3); border: var(--rule-width) solid var(--rule); white-space: nowrap; }
-  .statusbar { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-4); border-top: var(--rule-width) solid var(--rule); font-size: var(--text-xs); color: var(--ink-secondary); }
-  .theme-toggle { padding: var(--space-1) 0; color: var(--ink-secondary); border: none; background: none; }
+  .banner-button { white-space: nowrap; }
+  .statusbar { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 0 var(--space-3); border-top: var(--rule-width) solid var(--rule); font-size: var(--text-xs); color: var(--ink-secondary); }
+  .status-left { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  .theme-toggle, .palette-link { min-height: 26px; padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--ink-secondary); white-space: nowrap; }
   .theme-toggle:hover, .palette-link:hover { color: var(--ink-primary); }
   .theme-value { color: var(--ink-primary); }
-  .status-note { color: var(--ink-secondary); }
+  .status-engine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status-note { color: var(--ink-secondary); white-space: nowrap; }
   .sr-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
   .palette-backdrop { position: fixed; inset: 0; background: var(--bg-base); opacity: 0.92; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; z-index: 10; }
   .palette { width: min(560px, 92vw); border: var(--rule-width) solid var(--ink-secondary); background: var(--bg-base); padding: var(--space-4); }
   .palette h2 { font-family: var(--font-display); font-size: var(--text-md); font-weight: 500; margin-bottom: var(--space-3); }
-  .palette-input { width: 100%; border: var(--rule-width) solid var(--rule); background: var(--bg-base); color: var(--ink-primary); padding: var(--space-2); font-size: var(--text-sm); }
+  .palette-input { width: 100%; }
   .palette-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; max-height: 50vh; overflow: auto; }
-  .palette-item { width: 100%; display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2); background: none; border: none; color: var(--ink-primary); font-size: var(--text-sm); text-align: left; }
-  .palette-item.selected { background: var(--bg-raised); border-left: var(--rule-width) solid var(--ink-primary); }
+  .palette-item { width: 100%; display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2); background: none; border: none; border-left: 2px solid transparent; color: var(--ink-primary); font-size: var(--text-sm); text-align: left; }
+  .palette-item:hover { background: var(--bg-raised); }
+  .palette-item.selected { background: var(--bg-raised); border-left-color: var(--ink-primary); }
   .palette-group, .palette-empty { color: var(--ink-secondary); font-size: var(--text-xs); }
   @keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
 </style>

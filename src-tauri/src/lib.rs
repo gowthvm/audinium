@@ -134,7 +134,11 @@ fn get_backend_name(state: State<'_, AppState>) -> String {
 
 #[tauri::command]
 fn get_startup_state(state: State<'_, AppState>) -> recovery::StartupReport {
-    state.startup.clone()
+    // Safe mode can be cleared from the UI after startup; report the live
+    // state so a reload does not show a stale banner.
+    let mut report = state.startup.clone();
+    report.safe_mode = state.routes.is_safe_mode();
+    report
 }
 
 fn build_bundle_for(state: &AppState) -> Result<DiagnosticBundle, String> {
