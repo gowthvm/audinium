@@ -1,17 +1,15 @@
-/* Signal Studio: technical graphite surfaces, cool light mode, and one signal accent. */
+/* Quiet graphite surfaces with a restrained route-state accent. */
 
 :root {
-  --bg-base: #080c12;
-  --bg-raised: #101722;
-  --ink-primary: #eaf0f7;
-  --ink-secondary: #a8b4c2;
-  --rule: #283442;
-  --accent-live: #c8f55b;
-  --accent-soft: rgba(200, 245, 91, 0.1);
-  --accent-glow: rgba(200, 245, 91, 0.08);
-  --danger: #ff657a;
+  --bg-base: #0c1117;
+  --bg-raised: #141c25;
+  --ink-primary: #e8edf2;
+  --ink-secondary: #a5b0bb;
+  --rule: #2b3742;
+  --accent-live: #a5be72;
+  --accent-soft: rgba(165, 190, 114, 0.12);
+  --danger: #e87979;
 
-  --font-brand: 'Jersey 15', 'Arial Narrow', sans-serif;
   --font-display: 'Space Grotesk Variable', 'Space Grotesk', system-ui, sans-serif;
   --font-ui: 'Space Grotesk Variable', 'Space Grotesk', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
@@ -46,14 +44,13 @@
 }
 
 :root[data-theme='light'] {
-  --bg-base: #f2f5f7;
+  --bg-base: #f3f5f6;
   --bg-raised: #ffffff;
-  --ink-primary: #111923;
-  --ink-secondary: #4e5c6b;
-  --rule: #d8e0e8;
-  --accent-live: #456900;
-  --accent-soft: rgba(69, 105, 0, 0.08);
-  --accent-glow: rgba(69, 105, 0, 0.06);
+  --ink-primary: #17212b;
+  --ink-secondary: #52616d;
+  --rule: #d8dee4;
+  --accent-live: #526e31;
+  --accent-soft: rgba(82, 110, 49, 0.09);
   --danger: #b4233a;
 
   color-scheme: light;

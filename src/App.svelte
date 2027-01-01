@@ -329,7 +329,7 @@
 
 <style>
   .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 42px; height: 100%; background: var(--bg-base); color: var(--ink-primary); }
-  .content { grid-column: 2; grid-row: 1; min-width: 0; overflow: auto; padding: clamp(24px, 3.5vw, 52px); background: radial-gradient(ellipse at 80% -20%, var(--accent-glow), transparent 38%); }
+  .content { grid-column: 2; grid-row: 1; min-width: 0; overflow: auto; padding: clamp(24px, 3.5vw, 52px); background: var(--bg-base); }
   .page { animation: page-in var(--motion-medium) both; }
   .banner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-5); padding: var(--space-3) var(--space-4); border: var(--rule-width) solid var(--danger); border-left-width: 3px; border-radius: var(--radius-sm); background: var(--bg-raised); font-size: var(--text-sm); }
   .banner-button { white-space: nowrap; }

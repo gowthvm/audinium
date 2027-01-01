@@ -13,9 +13,7 @@ body {
 
 body {
   margin: 0;
-  background:
-    radial-gradient(ellipse at 82% -24%, var(--accent-glow), transparent 42%),
-    var(--bg-base);
+  background: var(--bg-base);
   color: var(--ink-primary);
   font-family: var(--font-ui);
   font-size: var(--text-md);
@@ -85,22 +83,20 @@ select:focus-visible {
 }
 
 .control.primary {
-  border-color: var(--accent-live);
-  background: var(--accent-live);
+  border-color: var(--ink-primary);
+  background: var(--ink-primary);
   color: var(--bg-base);
   font-weight: 600;
 }
 
 .control.primary:hover:not(:disabled) {
-  border-color: var(--accent-live);
-  background: var(--accent-live);
+  border-color: var(--ink-secondary);
+  background: var(--ink-secondary);
   color: var(--bg-base);
-  filter: brightness(1.08);
-  transform: translateY(-1px);
 }
 
 .control.primary:active:not(:disabled) {
-  background: var(--bg-raised);
+  background: var(--ink-secondary);
 }
 
 .control.primary:disabled {

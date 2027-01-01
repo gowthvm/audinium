@@ -1,10 +1,10 @@
 # Audinium design system
 
-Audinium uses **Signal Studio**, a technical audio-control workspace language:
-graphite surfaces, crisp cool light mode, a single signal-lime accent, precise
-typography, and small audio-inspired details. The app and website use the same
-palette and type roles, implemented independently in their respective repos.
-No drop shadows are used.
+Audinium uses a restrained **routing console** visual language: quiet graphite
+surfaces, clear typographic hierarchy, fine dividers, and one muted route-state
+accent. The interface should feel like a focused Windows utility, not a game
+overlay or a generic neon dashboard. The app and website share these rules but
+implement them independently in their respective repositories.
 
 ## Color tokens
 
@@ -12,16 +12,18 @@ Defined in `src/lib/tokens.css` and mirrored in the website layout.
 
 | Token | CSS variable | Dark | Light |
 |---|---|---|---|
-| Base surface | `--bg-base` | `#080C12` | `#F2F5F7` |
-| Raised surface | `--bg-raised` | `#101722` | `#FFFFFF` |
-| Primary text | `--ink-primary` | `#EAF0F7` | `#111923` |
-| Secondary text | `--ink-secondary` | `#A8B4C2` | `#4E5C6B` |
-| Divider | `--rule` | `#283442` | `#D8E0E8` |
-| Signal accent | `--accent-live` | `#C8F55B` | `#456900` |
-| Failure/destructive | `--danger` | `#FF657A` | `#B4233A` |
+| Base surface | `--bg-base` | `#0C1117` | `#F3F5F6` |
+| Raised surface | `--bg-raised` | `#141C25` | `#FFFFFF` |
+| Primary text | `--ink-primary` | `#E8EDF2` | `#17212B` |
+| Secondary text | `--ink-secondary` | `#A5B0BB` | `#52616D` |
+| Divider | `--rule` | `#2B3742` | `#D8DEE4` |
+| Route-state accent | `--accent-live` | `#A5BE72` | `#526E31` |
+| Failure/destructive | `--danger` | `#E87979` | `#B4233A` |
 
-- Use the accent for active/live states, primary actions, and keyboard focus.
-- Use raised surfaces and fine dividers to structure content; avoid shadows.
+- Reserve the accent for selected/live routing state and keyboard focus; use
+  high-contrast neutral surfaces for primary actions.
+- Use raised surfaces and fine dividers to structure content; avoid glows,
+  decorative grids, and shadows.
 - Keep error red distinct from the signal accent.
 - Both themes are designed for readable contrast; automated WCAG AA checks
   cover the app's primary/secondary text and error tokens.
@@ -30,14 +32,12 @@ Defined in `src/lib/tokens.css` and mirrored in the website layout.
 
 | Role | Font | Variable |
 |---|---|---|
-| Wordmark and large display moments | Jersey 15 | `--font-brand` |
-| Interface, body, and headings | Space Grotesk Variable | `--font-ui`, `--font-display` |
+| Wordmark, interface, body, and headings | Space Grotesk Variable | `--font-ui`, `--font-display` |
 | Code and technical data | JetBrains Mono | `--font-mono` |
 
-Jersey 15 is intentionally limited to large display use and the wordmark; it is
-not used for body text or small labels. All three fonts are bundled locally
-under OFL-1.1, so the app makes no network requests for fonts. Numeric
-measurements use tabular figures. The website follows these same roles.
+Both fonts are bundled locally under OFL-1.1, so the app makes no network
+requests for fonts. Numeric measurements use tabular figures. The website
+follows these same roles.
 
 ## Themes and motion
 
@@ -50,14 +50,21 @@ measurements use tabular figures. The website follows these same roles.
 
 ## App shell
 
-- A 248px navigation rail carries the wordmark, section indices, and active
-  route state; it collapses into a horizontal navigation strip on narrow views.
+- A 248px navigation rail carries the wordmark and section names; it collapses
+  into a compact navigation grid on narrow views.
 - Main content uses distinct raised cards for route rows, settings groups, and
   device/profile summaries.
 - The bottom status bar keeps engine, route-count, theme, and command-palette
   affordances visible.
 
+## Website
+
+- Pair the concise product message with the interactive routing preview on
+  wide screens; stack them cleanly on narrow screens.
+- Keep simulated controls visibly labeled as illustrative. Avoid arbitrary
+  decorative meters, fake app icons, and hover effects on non-interactive cards.
+
 ## Preview screenshots
 
-Screenshots in `docs/screenshots/` predate Signal Studio and must be recaptured
-before being used as current design references.
+Screenshots in `docs/screenshots/` predate the current design system and must
+be recaptured before being used as current design references.
