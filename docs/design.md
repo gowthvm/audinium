@@ -1,77 +1,63 @@
 # Audinium design system
 
-The design language is quiet, typographic, and precise: a printed page with
-light moving through it. Depth comes from tone shifts and 1px hairline rules.
-There are no drop shadows anywhere.
+Audinium uses **Signal Studio**, a technical audio-control workspace language:
+graphite surfaces, crisp cool light mode, a single signal-lime accent, precise
+typography, and small audio-inspired details. The app and website use the same
+palette and type roles, implemented independently in their respective repos.
+No drop shadows are used.
 
 ## Color tokens
 
-Defined in `src/lib/tokens.css` as CSS custom properties on `:root` and
-overridden on `:root[data-theme='light']`.
+Defined in `src/lib/tokens.css` and mirrored in the website layout.
 
-| Token | CSS variable | Dark (AMOLED) | Light (newsprint) |
+| Token | CSS variable | Dark | Light |
 |---|---|---|---|
-| `bg.base` | `--bg-base` | `#000000` | `#F4F1EA` |
-| `bg.raised` | `--bg-raised` | `#0B0B0C` | `#FBFAF6` |
-| `ink.primary` | `--ink-primary` | `#F4F1EA` | `#0A0A0A` |
-| `ink.secondary` | `--ink-secondary` | `#8E8E93` | `#5C5A55` |
-| `rule` | `--rule` | `#1F1F22` | `#D8D3C7` |
-| `accent.live` | `--accent-live` | `#E8FF5A` | `#0A0A0A` |
-| `danger` | `--danger` | `#FF4D4D` | `#C0102A` |
+| Base surface | `--bg-base` | `#080C12` | `#F2F5F7` |
+| Raised surface | `--bg-raised` | `#101722` | `#FFFFFF` |
+| Primary text | `--ink-primary` | `#EAF0F7` | `#111923` |
+| Secondary text | `--ink-secondary` | `#A8B4C2` | `#4E5C6B` |
+| Divider | `--rule` | `#283442` | `#D8E0E8` |
+| Signal accent | `--accent-live` | `#C8F55B` | `#456900` |
+| Failure/destructive | `--danger` | `#FF657A` | `#B4233A` |
 
-Rules:
-
-- `accent.live` is used only for live audio flow. Nowhere else.
-- `danger` is used only for destructive or failure states.
-- Separation uses 1px `--rule` lines, never cards or shadows.
+- Use the accent for active/live states, primary actions, and keyboard focus.
+- Use raised surfaces and fine dividers to structure content; avoid shadows.
+- Keep error red distinct from the signal accent.
+- Both themes are designed for readable contrast; automated WCAG AA checks
+  cover the app's primary/secondary text and error tokens.
 
 ## Typography
 
 | Role | Font | Variable |
 |---|---|---|
-| Display and headings | Newsreader (variable, high-contrast serif) | `--font-display` |
-| UI, labels, numbers | Inter (variable grotesque) | `--font-ui` |
+| Wordmark and large display moments | Jersey 15 | `--font-brand` |
+| Interface, body, and headings | Space Grotesk Variable | `--font-ui`, `--font-display` |
+| Code and technical data | JetBrains Mono | `--font-mono` |
 
-- Fonts are bundled locally through `@fontsource-variable` packages. The app
-  makes no network requests for fonts.
-- All numeric displays use `font-variant-numeric: tabular-nums` (set on `body`).
-- Type scale tokens: `--text-xs` (12px), `--text-sm` (14px), `--text-md` (16px),
-  `--text-lg` (20px), `--text-xl` (28px), `--text-2xl` (40px).
-- Spacing scale: `--space-1` to `--space-7` (4px to 48px).
+Jersey 15 is intentionally limited to large display use and the wordmark; it is
+not used for body text or small labels. All three fonts are bundled locally
+under OFL-1.1, so the app makes no network requests for fonts. Numeric
+measurements use tabular figures. The website follows these same roles.
 
-## Themes
+## Themes and motion
 
-- The app follows the Windows app theme by default. The theme is read through
-  the `get_system_appearance` Tauri command (registry value
-  `AppsUseLightTheme`). In a plain browser preview it falls back to
-  `prefers-color-scheme`.
-- Manual override values are `system`, `dark`, and `light`. The status bar
-  cycles the override without a restart. The override is saved locally and is
-  folded into the app config file by the settings milestone.
-- For design previews, add `?theme=dark` or `?theme=light` to the page URL.
-
-## Motion
-
-Motion uses a damped spring simulation (`src/lib/motion.ts`), not fixed easing
-curves for movement. CSS transitions use the duration tokens for opacity and
-color changes only.
-
-- Spring defaults: stiffness `300`, damping `35`, mass `1`. This is slightly
-  overdamped, so controls do not overshoot.
-- Rest thresholds: `0.001` position and velocity.
-- Reduced-motion mode: the Windows "Show animations" setting
-  (`SPI_GETCLIENTAREAANIMATION`) is read at startup. When it is off, the root
-  element gets `data-reduced-motion="true"`, movements collapse to opacity
-  fades, and `prefers-reduced-motion` is also honored in CSS.
-- Page changes fade in over `--motion-medium` (260ms).
+- The app follows Windows appearance by default and supports `system`, `dark`,
+  and `light` overrides. For previews, use `?theme=dark` or `?theme=light`.
+- The existing damped-spring helper remains available for motion. Small
+  transitions use the timing tokens; no information depends on animation.
+- The Windows "Show animations" setting and `prefers-reduced-motion` are
+  honored. Reduced motion removes movement and keeps state changes legible.
 
 ## App shell
 
-- Left navigation column (216px), separated by a 1px `--rule` line.
-- Main content area with section pages: Apps, Devices, Profiles, Diagnostics,
-  Settings.
-- Status bar at the bottom with the theme control and reduced-motion indicator.
+- A 248px navigation rail carries the wordmark, section indices, and active
+  route state; it collapses into a horizontal navigation strip on narrow views.
+- Main content uses distinct raised cards for route rows, settings groups, and
+  device/profile summaries.
+- The bottom status bar keeps engine, route-count, theme, and command-palette
+  affordances visible.
 
-## Screenshots
+## Preview screenshots
 
-Both themes are saved in `docs/screenshots/` (`dark.png`, `light.png`).
+Screenshots in `docs/screenshots/` predate Signal Studio and must be recaptured
+before being used as current design references.

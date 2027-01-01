@@ -14,8 +14,9 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^6.0.2",
-    "@fontsource-variable/newsreader": "^6.0.3",
+    "@fontsource-variable/space-grotesk": "6.0.2",
+    "@fontsource/jersey-15": "6.0.1",
+    "@fontsource/jetbrains-mono": "6.0.1",
     "@tauri-apps/api": "^2"
   },
   "devDependencies": {

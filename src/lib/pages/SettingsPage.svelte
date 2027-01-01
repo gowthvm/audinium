@@ -280,13 +280,13 @@
 {/if}
 
 <style>
-  .group { margin-top: var(--space-5); padding-top: var(--space-3); border-top: var(--rule-width) solid var(--rule); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
-  .group h2 { font-family: var(--font-display); font-size: var(--text-md); font-weight: 500; }
+  .group { margin-top: var(--space-4); padding: var(--space-4); border: var(--rule-width) solid var(--rule); border-radius: var(--radius-md); background: var(--bg-raised); display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); }
+  .group h2 { font-size: var(--text-md); font-weight: 600; }
   .group label { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
   .check { gap: var(--space-2) !important; }
   .group > select { align-self: flex-start; min-width: 280px; max-width: 100%; }
   .num { width: 96px; }
-  .hotkey { width: 210px; font-family: 'JetBrains Mono', ui-monospace, monospace; cursor: pointer; }
+  .hotkey { width: 210px; font-family: var(--font-mono); cursor: pointer; }
   .group label:has(.hotkey) { display: grid; grid-template-columns: 190px 210px; align-items: center; }
   .hotkey:focus { border-color: var(--ink-primary); }
   .hotkey:placeholder-shown { color: var(--ink-secondary); }
@@ -299,4 +299,11 @@
   .error { color: var(--danger); font-size: var(--text-sm); }
   .status { color: var(--ink-secondary); margin-top: var(--space-3); font-size: var(--text-sm); }
   .confirm { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; padding: var(--space-2) var(--space-3); border: var(--rule-width) solid var(--danger); font-size: var(--text-xs); flex-basis: 100%; }
+  @media (max-width: 620px) {
+    .group > select { min-width: 0; width: 100%; }
+    .group label:has(.hotkey) { grid-template-columns: 1fr; gap: var(--space-1); }
+    .hotkey { width: 100%; }
+    .path-row { width: 100%; }
+    .path { min-width: 0; max-width: 100%; width: 100%; }
+  }
 </style>

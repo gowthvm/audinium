@@ -258,14 +258,15 @@
   .toolbar { display: flex; gap: var(--space-3); align-items: center; margin-top: var(--space-4); }
   .note { min-height: 20px; margin-top: var(--space-2); color: var(--ink-secondary); font-size: var(--text-sm); }
   .empty, .hint { margin-top: var(--space-5); color: var(--ink-secondary); font-size: var(--text-sm); }
-  .rows { list-style: none; margin: var(--space-4) 0 0; padding: 0; }
-  .row { display: grid; grid-template-columns: 1fr 1fr 96px 200px; gap: var(--space-4); align-items: center; padding: var(--space-3) 0; border-top: var(--rule-width) solid var(--rule); }
+  .rows { display: grid; gap: var(--space-2); list-style: none; margin: var(--space-4) 0 0; padding: 0; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px minmax(150px, 190px); gap: var(--space-4); align-items: center; padding: var(--space-3) var(--space-4); border: var(--rule-width) solid var(--rule); border-radius: var(--radius-md); background: var(--bg-raised); transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease; }
   .app-name { font-family: var(--font-display); font-size: var(--text-md); }
   .device-name { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-secondary); font-size: var(--text-sm); min-width: 0; }
-  .badge { border: var(--rule-width) solid var(--rule); padding: 1px var(--space-2); color: var(--ink-secondary); font-size: var(--text-xs); white-space: nowrap; }
+  .badge { border: var(--rule-width) solid var(--rule); border-radius: 999px; padding: 2px var(--space-2); color: var(--ink-secondary); font-size: var(--text-xs); white-space: nowrap; }
   .meter { display: flex; align-items: flex-end; gap: 2px; height: 20px; }
   .bar { width: 4px; height: 4px; background: var(--rule); }
   .meter.live .bar { background: var(--accent-live); animation: level 720ms ease-in-out infinite alternate; }
+  .row.flowing { border-color: var(--accent-live); background: var(--accent-soft); }
   .row.flowing .device-name { color: var(--ink-primary); }
   .error { color: var(--danger); font-size: var(--text-sm); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -273,16 +274,22 @@
   .graph { position: relative; display: grid; grid-template-columns: 160px 1fr 200px; column-gap: var(--space-5); margin-top: var(--space-4); align-items: start; }
   .column { display: flex; flex-direction: column; gap: 12px; z-index: 1; }
   .column.devices { grid-column: 2 / 4; }
-  .node { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: 56px; border: var(--rule-width) solid var(--rule); background: var(--bg-base); color: var(--ink-primary); padding: var(--space-3); text-align: left; border-radius: var(--radius-sm); }
+  .node { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: 56px; border: var(--rule-width) solid var(--rule); background: var(--bg-raised); color: var(--ink-primary); padding: var(--space-3); text-align: left; border-radius: var(--radius-md); }
   .node.app { cursor: grab; }
   .node:hover { border-color: var(--ink-secondary); background: var(--bg-raised); }
   .node.app:active { cursor: grabbing; }
-  .node.selected { border-color: var(--ink-primary); background: var(--bg-raised); }
-  .node.default { border-color: var(--ink-secondary); }
+  .node.selected { border-color: var(--accent-live); background: var(--accent-soft); }
+  .node.default { border-color: var(--accent-live); }
   .node-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
   .lines { position: absolute; top: 0; left: 160px; right: 0; width: calc(100% - 160px); pointer-events: none; }
   .line { fill: none; stroke: var(--rule); stroke-width: 1.5; stroke-dasharray: 400; animation: draw var(--motion-medium) both; }
   .line.live { stroke: var(--accent-live); }
   @keyframes draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
   @keyframes level { from { height: 4px; } to { height: 20px; } }
+  @media (max-width: 900px) {
+    .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .meter { grid-column: 1; }
+    .device-name { grid-column: 2; grid-row: 2; }
+    .graph { grid-template-columns: minmax(110px, 1fr) 1fr minmax(120px, 1fr); column-gap: var(--space-2); }
+  }
 </style>

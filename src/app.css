@@ -13,7 +13,9 @@ body {
 
 body {
   margin: 0;
-  background: var(--bg-base);
+  background:
+    radial-gradient(ellipse at 82% -24%, var(--accent-glow), transparent 42%),
+    var(--bg-base);
   color: var(--ink-primary);
   font-family: var(--font-ui);
   font-size: var(--text-md);
@@ -42,7 +44,7 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--ink-primary);
+  outline: 2px solid var(--accent-live);
   outline-offset: 2px;
 }
 
@@ -51,9 +53,9 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 34px;
+  min-height: 38px;
   border: var(--rule-width) solid var(--rule);
-  background: var(--bg-base);
+  background: var(--bg-raised);
   color: var(--ink-primary);
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-sm);
@@ -62,7 +64,8 @@ select:focus-visible {
   transition:
     background-color var(--motion-fast) ease,
     border-color var(--motion-fast) ease,
-    color var(--motion-fast) ease;
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) ease;
 }
 
 .control:hover:not(:disabled) {
@@ -72,6 +75,7 @@ select:focus-visible {
 
 .control:active:not(:disabled) {
   background: var(--rule);
+  transform: translateY(1px);
 }
 
 .control:disabled {
@@ -81,15 +85,18 @@ select:focus-visible {
 }
 
 .control.primary {
-  border-color: var(--ink-primary);
-  background: var(--ink-primary);
+  border-color: var(--accent-live);
+  background: var(--accent-live);
   color: var(--bg-base);
+  font-weight: 600;
 }
 
 .control.primary:hover:not(:disabled) {
-  border-color: var(--ink-primary);
-  background: var(--bg-base);
-  color: var(--ink-primary);
+  border-color: var(--accent-live);
+  background: var(--accent-live);
+  color: var(--bg-base);
+  filter: brightness(1.08);
+  transform: translateY(-1px);
 }
 
 .control.primary:active:not(:disabled) {
@@ -141,13 +148,13 @@ h1,
 h2,
 h3 {
   font-family: var(--font-display);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  letter-spacing: -0.04em;
   margin: 0;
 }
 
 h1 {
-  font-size: var(--text-2xl);
+  font-size: clamp(2rem, 4vw, 2.75rem);
   line-height: 1.1;
 }
 
@@ -163,5 +170,5 @@ p {
 
 code,
 kbd {
-  font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-family: var(--font-mono);
 }
