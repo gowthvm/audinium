@@ -614,6 +614,14 @@ impl Backend for CaptureRenderBackend {
         let mut routes = self.lock_routes()?;
         if let Some(mut route) = routes.remove(&app.key()) {
             route.stop();
+            return Ok(());
+        }
+        // No route in this process. A previous run can have ended abnormally
+        // while the app was muted for capture; lift that mute so sound returns.
+        if let Ok(pid) = wasapi::find_pid_for_app(app) {
+            if wasapi::get_process_muted(pid).unwrap_or(false) {
+                let _ = wasapi::set_process_muted(pid, false);
+            }
         }
         Ok(())
     }
