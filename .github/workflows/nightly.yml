@@ -20,8 +20,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
 
+      - name: Build crash injection binaries
+        run: cargo build --release --locked --manifest-path tests/crash_injection/Cargo.toml --bins
+
       - name: Run crash injection suite (500 iterations)
-        run: cargo run --release --manifest-path tests/crash_injection/Cargo.toml --bin crash-harness -- --iterations 500 --report crash-injection-report.json
+        run: cargo run --release --locked --manifest-path tests/crash_injection/Cargo.toml --bin crash-harness -- --iterations 500 --report crash-injection-report.json
 
       - name: Upload crash injection report
         if: always()

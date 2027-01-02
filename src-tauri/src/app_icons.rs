@@ -183,7 +183,8 @@ fn extract_icon_png(path: &str) -> Result<Option<Vec<u8>>, String> {
     let bgra = unsafe {
         std::slice::from_raw_parts(pixels.cast::<u8>(), (ICON_SIZE * ICON_SIZE * 4) as usize)
     };
-    let has_alpha = bgra.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    let pixels = bgra.as_chunks::<4>().0;
+    let has_alpha = pixels.iter().any(|pixel| pixel[3] != 0);
     let mask_alpha = if has_alpha {
         None
     } else {
@@ -194,7 +195,7 @@ fn extract_icon_png(path: &str) -> Result<Option<Vec<u8>>, String> {
     }
 
     let mut rgba = Vec::with_capacity(bgra.len());
-    for (index, pixel) in bgra.chunks_exact(4).enumerate() {
+    for (index, pixel) in pixels.iter().enumerate() {
         let alpha = if has_alpha {
             pixel[3]
         } else {
