@@ -10,7 +10,7 @@ export default defineConfig({
     strictPort: true,
     host: '127.0.0.1',
     watch: {
-      ignored: ['**/target/**'],
+      ignored: ['**/target/**', '**/audinium_svg.svg'],
     },
   },
   test: {

@@ -49,8 +49,9 @@ monospaced; avoid novelty display faces and oversized all-caps treatments.
 
 Use the supplied `audinium_svg.svg` symbol for the app navigation, Windows
 application and installer icons, website header and preview, favicon, and
-social card. Keep the Audinium text wordmark in Geist; do not redraw or retain
-the legacy routed-node mark.
+social card. Its viewBox is cropped to the visible artwork so the mark remains
+prominent at small sizes. Keep the Audinium text wordmark in Geist; do not
+redraw or retain the legacy routed-node mark.
 
 ## Themes and motion
 
