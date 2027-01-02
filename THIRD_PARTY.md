@@ -29,17 +29,17 @@ Transitive crates are listed in `Cargo.lock`; all are MIT, Apache-2.0, BSD-2-Cla
 | eslint and plugins | 9.x / 3.x / 8.x | MIT | Lint |
 | @tauri-apps/api | 2.x | MIT OR Apache-2.0 | Tauri frontend API |
 | @tauri-apps/cli | 2.x | MIT OR Apache-2.0 | Tauri CLI |
-| @fontsource-variable/space-grotesk | 6.0.2 | OFL-1.1 | Interface, body, and heading font |
+| @fontsource-variable/geist | 6.0.2 | OFL-1.1 | Interface, body, and heading font |
 | @fontsource/jetbrains-mono | 6.0.1 | OFL-1.1 | Code and technical-data font |
 
 ## Fonts
 
-- Space Grotesk (OFL-1.1) — bundled by `@fontsource-variable/space-grotesk`.
+- Geist (OFL-1.1) — bundled by `@fontsource-variable/geist`.
 - JetBrains Mono (OFL-1.1) — bundled by `@fontsource/jetbrains-mono`.
 
 ## Website (separate repository)
 
-- Astro (MIT), Space Grotesk (OFL-1.1), JetBrains Mono (OFL-1.1).
+- Astro (MIT), Geist (OFL-1.1), JetBrains Mono (OFL-1.1).
 
 ## License texts
 

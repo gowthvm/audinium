@@ -32,12 +32,13 @@ Defined in `src/lib/tokens.css` and mirrored in the website layout.
 
 | Role | Font | Variable |
 |---|---|---|
-| Wordmark, interface, body, and headings | Space Grotesk Variable | `--font-ui`, `--font-display` |
+| Wordmark, interface, body, and headings | Geist Variable | `--font-ui`, `--font-display` |
 | Code and technical data | JetBrains Mono | `--font-mono` |
 
 Both fonts are bundled locally under OFL-1.1, so the app makes no network
-requests for fonts. Numeric measurements use tabular figures. The website
-follows these same roles.
+requests for fonts. Geist uses medium-weight headings and regular body text,
+matching the typography on Flint's website. Numeric measurements use tabular
+figures. The website follows these same roles.
 
 ## Themes and motion
 
