@@ -262,7 +262,7 @@
   .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px minmax(150px, 190px); gap: var(--space-4); align-items: center; padding: var(--space-3) var(--space-4); border: var(--rule-width) solid var(--rule); border-radius: var(--radius-md); background: var(--bg-raised); transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease; }
   .app-name { font-family: var(--font-display); font-size: var(--text-md); }
   .device-name { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-secondary); font-size: var(--text-sm); min-width: 0; }
-  .badge { border: var(--rule-width) solid var(--rule); border-radius: 999px; padding: 2px var(--space-2); color: var(--ink-secondary); font-size: var(--text-xs); white-space: nowrap; }
+  .badge { border: var(--rule-width) solid var(--rule); border-radius: var(--radius-sm); padding: 2px var(--space-2); color: var(--ink-secondary); font-size: var(--text-xs); white-space: nowrap; }
   .meter { display: flex; align-items: flex-end; gap: 2px; height: 20px; }
   .bar { width: 4px; height: 4px; background: var(--rule); }
   .meter.live .bar { background: var(--accent-live); animation: level 720ms ease-in-out infinite alternate; }

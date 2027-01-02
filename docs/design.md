@@ -1,10 +1,11 @@
 # Audinium design system
 
-Audinium uses a restrained **routing console** visual language: quiet graphite
-surfaces, clear typographic hierarchy, fine dividers, and one muted route-state
-accent. The interface should feel like a focused Windows utility, not a game
-overlay or a generic neon dashboard. The app and website share these rules but
-implement them independently in their respective repositories.
+Audinium uses a restrained **routing console** visual language shared by the
+desktop app and website: quiet neutral surfaces, clear typographic hierarchy,
+fine dividers, and one muted route-state accent. The interface should feel like
+a focused Windows utility, not a game overlay or a generic neon dashboard. Both
+repositories implement the system independently; the app keeps its denser,
+task-oriented layout while the website keeps its editorial product layout.
 
 ## Color tokens
 
@@ -12,18 +13,22 @@ Defined in `src/lib/tokens.css` and mirrored in the website layout.
 
 | Token | CSS variable | Dark | Light |
 |---|---|---|---|
-| Base surface | `--bg-base` | `#0C1117` | `#F3F5F6` |
-| Raised surface | `--bg-raised` | `#141C25` | `#FFFFFF` |
-| Primary text | `--ink-primary` | `#E8EDF2` | `#17212B` |
-| Secondary text | `--ink-secondary` | `#A5B0BB` | `#52616D` |
-| Divider | `--rule` | `#2B3742` | `#D8DEE4` |
-| Route-state accent | `--accent-live` | `#A5BE72` | `#526E31` |
+| Base surface | `--bg-base` | `#0B0D0E` | `#F4F5F1` |
+| Raised surface | `--bg-raised` | `#111415` | `#FFFFFF` |
+| Inset surface | `--bg-surface` | `#191C1D` | `#E9ECE6` |
+| Primary text | `--ink-primary` | `#F0F2F2` | `#171B18` |
+| Secondary text | `--ink-secondary` | `#A3A8A8` | `#58615A` |
+| Divider | `--rule` | `#292D2E` | `#D5DAD3` |
+| Route-state accent | `--accent-live` | `#B1C67B` | `#587137` |
 | Failure/destructive | `--danger` | `#E87979` | `#B4233A` |
 
 - Reserve the accent for selected/live routing state and keyboard focus; use
   high-contrast neutral surfaces for primary actions.
 - Use raised surfaces and fine dividers to structure content; avoid glows,
   decorative grids, and shadows.
+- Use restrained 5px control and 6px card radii; avoid pill-shaped controls.
+- Interactive elements receive brief color/border transitions and a subtle
+  1px hover lift. Non-interactive cards do not animate on hover.
 - Keep error red distinct from the signal accent.
 - Both themes are designed for readable contrast; automated WCAG AA checks
   cover the app's primary/secondary text and error tokens.
@@ -36,9 +41,9 @@ Defined in `src/lib/tokens.css` and mirrored in the website layout.
 | Code and technical data | JetBrains Mono | `--font-mono` |
 
 Both fonts are bundled locally under OFL-1.1, so the app makes no network
-requests for fonts. Geist uses medium-weight headings and regular body text,
-matching the typography on Flint's website. Numeric measurements use tabular
-figures. The website follows these same roles.
+requests for fonts. Use medium-weight headings, regular body text, readable
+line-height, and tabular figures for measurements. Technical values stay
+monospaced; avoid novelty display faces and oversized all-caps treatments.
 
 ## Themes and motion
 
@@ -53,10 +58,12 @@ figures. The website follows these same roles.
 
 - A 248px navigation rail carries the wordmark and section names; it collapses
   into a compact navigation grid on narrow views.
-- Main content uses distinct raised cards for route rows, settings groups, and
-  device/profile summaries.
+- Main content uses raised cards with fine borders for route rows, settings
+  groups, and device/profile summaries.
 - The bottom status bar keeps engine, route-count, theme, and command-palette
   affordances visible.
+- Controls use neutral fills, clear focus rings, consistent modest radii, and
+  comfortable targets without making the utility UI unnecessarily spacious.
 
 ## Website
 

@@ -1,13 +1,14 @@
-/* Quiet graphite surfaces with a restrained route-state accent. */
+/* Shared neutral palette and type roles for the app and website. */
 
 :root {
-  --bg-base: #0c1117;
-  --bg-raised: #141c25;
-  --ink-primary: #e8edf2;
-  --ink-secondary: #a5b0bb;
-  --rule: #2b3742;
-  --accent-live: #a5be72;
-  --accent-soft: rgba(165, 190, 114, 0.12);
+  --bg-base: #0b0d0e;
+  --bg-raised: #111415;
+  --bg-surface: #191c1d;
+  --ink-primary: #f0f2f2;
+  --ink-secondary: #a3a8a8;
+  --rule: #292d2e;
+  --accent-live: #b1c67b;
+  --accent-soft: rgba(177, 198, 123, 0.12);
   --danger: #e87979;
 
   --font-display: 'Geist Variable', 'Geist', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -30,7 +31,7 @@
   --space-7: 48px;
 
   --radius-sm: 5px;
-  --radius-md: 9px;
+  --radius-md: 6px;
   --rule-width: 1px;
 
   --spring-stiffness: 300;
@@ -44,13 +45,14 @@
 }
 
 :root[data-theme='light'] {
-  --bg-base: #f3f5f6;
+  --bg-base: #f4f5f1;
   --bg-raised: #ffffff;
-  --ink-primary: #17212b;
-  --ink-secondary: #52616d;
-  --rule: #d8dee4;
-  --accent-live: #526e31;
-  --accent-soft: rgba(82, 110, 49, 0.09);
+  --bg-surface: #e9ece6;
+  --ink-primary: #171b18;
+  --ink-secondary: #58615a;
+  --rule: #d5dad3;
+  --accent-live: #587137;
+  --accent-soft: rgba(88, 113, 55, 0.09);
   --danger: #b4233a;
 
   color-scheme: light;
