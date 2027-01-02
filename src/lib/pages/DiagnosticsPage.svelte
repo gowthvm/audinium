@@ -1,6 +1,7 @@
 <script lang="ts">
   import PageHeader from '../components/PageHeader.svelte';
-  import { invoke, invokeOptional, type BackendCapabilities, type RouteState } from '../api';
+  import AppIcon from '../components/AppIcon.svelte';
+  import { invoke, invokeOptional, type AudioSession, type BackendCapabilities, type RouteState } from '../api';
   import { humanize } from '../format';
   import { t } from '../i18n/en';
 
@@ -28,7 +29,16 @@
   let system = $state<SystemInfo | null>(null);
   let backendCapabilities = $state<BackendCapabilities | null>(null);
   let routes = $state<RouteState[]>([]);
+  let sessions = $state<AudioSession[]>([]);
   let error = $state('');
+
+  function sessionForRoute(route: RouteState): AudioSession | undefined {
+    return sessions.find((session) =>
+      session.identity.executable.toLowerCase() === route.app.executable.toLowerCase() &&
+      (!session.identity.publisher || !route.app.publisher ||
+        session.identity.publisher.toLowerCase() === route.app.publisher.toLowerCase()),
+    );
+  }
 
   async function loadLogs(): Promise<void> {
     loadingLogs = true;
@@ -105,6 +115,7 @@
     void invokeOptional<BackendCapabilities>('get_backend_capabilities')
       .then((capabilities) => (backendCapabilities = capabilities));
     void invokeOptional<RouteState[]>('list_routes').then((r) => (routes = r ?? []));
+    void invokeOptional<AudioSession[]>('list_sessions').then((items) => (sessions = items ?? []));
     void loadLogs();
   });
 </script>
@@ -216,7 +227,10 @@
       </li>
       {#each routes as route (`${route.app.executable}|${route.app.publisher ?? ''}`)}
         <li class="row route">
-          <span class="name">{humanize(route.app.executable)}</span>
+          <span class="name route-name">
+            <AppIcon identity={route.app} pid={sessionForRoute(route)?.pid} size="small" />
+            <span>{humanize(route.app.executable)}</span>
+          </span>
           <span class="meta">{route.active ? t('diag.active') : t('diag.inactive')}</span>
           <span class="meta">{route.latency_ms != null ? `${route.latency_ms.toFixed(1)} ms` : '—'}</span>
           <span class="meta">{t('diag.notReported')}</span>
@@ -247,6 +261,8 @@
   .latency .row.route, .latency .row.head { grid-template-columns: 1fr 1fr 1fr 1fr; }
   .row.head { border-top: none; padding-bottom: 0; }
   .name { font-family: var(--font-display); }
+  .route-name { display: flex; min-width: 0; align-items: center; gap: var(--space-2); }
+  .route-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .latency { margin-top: var(--space-6); }
   .latency h2 { font-size: var(--text-lg); font-weight: 600; }
   @media (max-width: 760px) {

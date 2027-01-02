@@ -61,9 +61,31 @@ monospaced; avoid novelty display faces and oversized all-caps treatments.
 - Main content uses raised cards with fine borders for route rows, settings
   groups, and device/profile summaries.
 - The bottom status bar keeps engine, route-count, theme, and command-palette
-  affordances visible.
+  affordances visible. Show checking, unavailable, and browser-preview states
+  distinctly; do not leave a failed backend check looking like an endless load.
 - Controls use neutral fills, clear focus rings, consistent modest radii, and
   comfortable targets without making the utility UI unnecessarily spacious.
+  Give primary, secondary, view-selection, and destructive actions distinct
+  emphasis rather than styling every action alike.
+
+## Routing screen
+
+- Keep the app-to-output relationship and the route selector as the primary
+  hierarchy. Use concise column labels, a small active-route summary, and a
+  manual refresh action.
+- Show the Windows executable's actual icon beside each application name in
+  the Apps and Diagnostics route lists. If Windows cannot provide an icon, use
+  a clearly generic initial fallback rather than a guessed brand logo.
+- Describe only states the backend reports: system default, active route,
+  saved route, and unavailable device. Session existence is not an audio-level
+  measurement; do not animate meter bars or imply sound is currently flowing
+  unless real signal data is available.
+- Distinguish loading, empty sessions, failed refresh, and missing output
+  devices. Provide a retry action for recoverable load failures and retain
+  already-loaded data when a refresh fails.
+- Keep the route graph static. Use the accent for an active backend route, not
+  decorative movement. On narrow content widths, reflow route rows and allow
+  the graph to scroll horizontally rather than compressing labels into noise.
 
 ## Website
 

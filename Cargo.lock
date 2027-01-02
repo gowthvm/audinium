@@ -99,6 +99,8 @@ name = "audinium"
 version = "1.0.0"
 dependencies = [
  "audio-engine",
+ "base64 0.23.1",
+ "image",
  "serde",
  "serde_json",
  "tauri",

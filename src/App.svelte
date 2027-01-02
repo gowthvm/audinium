@@ -17,7 +17,7 @@
     type ThemeOverride,
   } from './lib/theme';
   import { loadThemeOverride, saveThemeOverride } from './lib/settings';
-  import { invoke, invokeOptional, listen, type AppConfig, type RouteState } from './lib/api';
+  import { hasTauri, invoke, invokeOptional, listen, type AppConfig, type RouteState } from './lib/api';
   import { humanize } from './lib/format';
   import { t, type StringKey } from './lib/i18n/en';
 
@@ -40,6 +40,7 @@
   let announcement = $state('');
   let panicMessage = $state('');
   let backendName = $state('');
+  let backendStatus = $state<'checking' | 'available' | 'unavailable' | 'preview'>('checking');
   let routedCount = $state(0);
 
   const pages = {
@@ -65,7 +66,13 @@
       invokeOptional<string>('get_backend_name'),
       invokeOptional<RouteState[]>('list_routes'),
     ]);
-    if (name) backendName = name;
+    if (name) {
+      backendName = name;
+      backendStatus = 'available';
+    } else {
+      backendName = '';
+      backendStatus = hasTauri() ? 'unavailable' : 'preview';
+    }
     if (routes) routedCount = routes.filter((route) => route.active).length;
   }
 
@@ -269,9 +276,13 @@
         {t('status.theme')}: <span class="theme-value">{label}</span>
       </button>
       <span class="status-engine" role="status">
-        <span class={{ 'status-signal': true, connected: backendName !== '' }} aria-hidden="true"></span>
-        {#if backendName}
+        <span class={{ 'status-signal': true, connected: backendStatus === 'available', unavailable: backendStatus === 'unavailable' }} aria-hidden="true"></span>
+        {#if backendStatus === 'available'}
           {t('status.engine')}: {backendLabel(backendName)}{#if routedCount > 0} · {t('status.routedCount', { count: routedCount })}{/if}
+        {:else if backendStatus === 'unavailable'}
+          {t('status.engineUnavailable')}
+        {:else if backendStatus === 'preview'}
+          {t('status.browserPreview')}
         {:else}
           {t('status.engineLoading')}
         {/if}
@@ -341,6 +352,7 @@
   .status-engine { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .status-signal { width: 7px; height: 7px; flex: 0 0 auto; border: 1px solid var(--ink-secondary); border-radius: 50%; }
   .status-signal.connected { border-color: var(--accent-live); background: var(--accent-live); }
+  .status-signal.unavailable { border-color: var(--danger); background: var(--danger); }
   .status-engine, .status-note { font-family: var(--font-mono); font-size: 0.68rem; }
   .status-note { color: var(--ink-secondary); white-space: nowrap; }
   .sr-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -357,7 +369,9 @@
   @media (max-width: 720px) {
     .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
     .content { grid-column: 1; grid-row: 2; padding: var(--space-4); }
-    .statusbar { grid-column: 1; grid-row: 3; min-height: 42px; flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
-    .status-note { display: flex; align-items: center; }
+    .statusbar { grid-column: 1; grid-row: 3; min-height: 42px; flex-wrap: wrap; align-items: flex-start; padding: var(--space-2) var(--space-3); }
+    .status-left { flex-wrap: wrap; }
+    .status-engine { white-space: normal; }
+    .status-note { display: flex; align-items: center; flex-wrap: wrap; white-space: normal; }
   }
 </style>

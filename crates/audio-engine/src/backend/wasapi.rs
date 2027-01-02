@@ -168,8 +168,9 @@ pub fn set_default_render_device(device_id: &str) -> Result<()> {
     with_com(|| crate::backend::policy_config::set_default_endpoint_raw(device_id))
 }
 
+/// Resolve the executable image path for a process, when Windows grants access.
 #[cfg(windows)]
-fn process_image_path(pid: u32) -> Option<String> {
+pub fn process_image_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buffer = vec![0u16; 1024];

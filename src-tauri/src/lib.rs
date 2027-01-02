@@ -1,5 +1,6 @@
 //! Audinium desktop host.
 
+mod app_icons;
 pub mod cli;
 
 use std::collections::BTreeMap;
@@ -77,6 +78,11 @@ fn list_devices(state: State<'_, AppState>) -> Result<Vec<DeviceInfo>, String> {
 #[tauri::command]
 fn list_sessions(state: State<'_, AppState>) -> Result<Vec<AudioSession>, String> {
     state.routes().list_sessions().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_app_icon(pid: u32) -> Result<Option<String>, String> {
+    app_icons::get_app_icon(pid)
 }
 
 #[tauri::command]
@@ -1072,6 +1078,7 @@ pub fn run() {
             get_system_appearance,
             list_devices,
             list_sessions,
+            get_app_icon,
             list_routes,
             get_route,
             route_app,
