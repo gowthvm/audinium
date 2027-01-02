@@ -6,11 +6,7 @@
 
 <nav class="nav" aria-label="Main">
   <div class="brand">
-    <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M3.5 12h5m0 0L13 7.5M8.5 12l4.5 4.5M13 7.5h7.5M13 16.5h7.5" />
-      <circle cx="8.5" cy="12" r="2" />
-      <circle class="brand-node" cx="20.5" cy="7.5" r="1.5" />
-    </svg>
+    <img class="brand-mark" src="/favicon.svg" alt="" aria-hidden="true" />
     <span class="brand-name">Audinium</span>
   </div>
   <ul class="items">
@@ -48,9 +44,7 @@
     color: var(--ink-primary);
   }
 
-  .brand-mark { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  .brand-mark circle { fill: var(--bg-raised); }
-  .brand-mark .brand-node { fill: var(--accent-live); stroke: none; }
+  .brand-mark { width: 28px; height: 28px; object-fit: contain; }
   .brand-name { font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; letter-spacing: -0.045em; }
   .items {
     list-style: none;

@@ -45,6 +45,13 @@ requests for fonts. Use medium-weight headings, regular body text, readable
 line-height, and tabular figures for measurements. Technical values stay
 monospaced; avoid novelty display faces and oversized all-caps treatments.
 
+## Brand mark
+
+Use the supplied `audinium_svg.svg` symbol for the app navigation, Windows
+application and installer icons, website header and preview, favicon, and
+social card. Keep the Audinium text wordmark in Geist; do not redraw or retain
+the legacy routed-node mark.
+
 ## Themes and motion
 
 - The app follows Windows appearance by default and supports `system`, `dark`,
