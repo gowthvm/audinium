@@ -45,3 +45,6 @@ Transitive crates are listed in `Cargo.lock`; all are MIT, Apache-2.0, BSD-2-Cla
 
 Full license texts are distributed with each dependency package and are
 available from the package registries and the crates' repositories.
+
+The PyPI wheel also includes the full OFL-1.1 license texts for Geist and
+JetBrains Mono under `audinium_cli/_licenses/`.

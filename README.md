@@ -61,6 +61,16 @@ audinium config export C:\Temp\audinium.json
 ```
 
 Exit codes: 0 success, 1 error, 2 usage error. `--data-dir` chooses a different config folder, `--backend` overrides the backend.
+Use `audinium --help` for all commands and `audinium --version` for the version.
+The [full CLI reference](docs/cli.md) covers options, JSON output, and exit codes.
+
+The standalone PyPI package is a Windows x64 launcher that bundles this same
+native CLI. Once the first PyPI release is published, install it with
+`python -m pip install audinium`; it has no runtime Python dependencies and
+requires Python 3.9+ on Windows x64. It does not install the desktop
+interface. The PyPI wheel's native CLI
+executable is unsigned, so Windows may show a SmartScreen warning. Until
+publication, use `audinium.exe` from the app installer or portable release.
 
 ## Building from source
 

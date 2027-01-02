@@ -164,3 +164,64 @@ fn usage_errors_exit_with_code_two() {
     assert_eq!(output.status.code(), Some(2));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn help_and_version_flags_work_without_loading_config() {
+    let root = temp_dir("help-version");
+    let dir = root.join("not-a-directory");
+    std::fs::write(&dir, "not a directory").expect("create invalid data-dir");
+
+    for flag in ["--help", "-h"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_audinium"))
+            .arg("--data-dir")
+            .arg(&dir)
+            .arg(flag)
+            .output()
+            .expect("run help");
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Usage: audinium"));
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_audinium"))
+        .arg("--data-dir")
+        .arg(&dir)
+        .arg("--version")
+        .output()
+        .expect("run version");
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout)
+        .contains(concat!("Audinium ", env!("CARGO_PKG_VERSION"))));
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn invalid_list_selector_is_a_usage_error() {
+    let root = temp_dir("invalid-list");
+    let dir = root.join("not-a-directory");
+    std::fs::write(&dir, "not a directory").expect("create invalid data-dir");
+    let output = Command::new(env!("CARGO_BIN_EXE_audinium"))
+        .arg("--data-dir")
+        .arg(&dir)
+        .args(["--backend", "mock", "list", "invalid"])
+        .output()
+        .expect("run invalid list command");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("usage: audinium list"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn backend_environment_selects_cli_backend() {
+    let dir = temp_dir("backend-env");
+    let output = Command::new(env!("CARGO_BIN_EXE_audinium"))
+        .arg("--data-dir")
+        .arg(&dir)
+        .args(["--json", "status"])
+        .env("AUDINIUM_BACKEND", "mock")
+        .output()
+        .expect("run CLI with backend env");
+    let value = stdout_json(&output);
+    assert_eq!(value["backend"], "mock");
+    let _ = std::fs::remove_dir_all(&dir);
+}

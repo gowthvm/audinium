@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 
 struct Options {
     json: bool,
+    help: bool,
+    version: bool,
     data_dir: PathBuf,
     backend_override: Option<String>,
     positionals: Vec<String>,
@@ -25,6 +27,8 @@ struct Options {
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut json = false;
+    let mut help = false;
+    let mut version = false;
     let mut data_dir = default_data_dir();
     let mut backend_override = None;
     let mut positionals = Vec::new();
@@ -32,6 +36,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
     while index < args.len() {
         match args[index].as_str() {
             "--json" => json = true,
+            "--help" | "-h" => help = true,
+            "--version" | "-V" => version = true,
             "--data-dir" => {
                 index += 1;
                 data_dir = PathBuf::from(
@@ -56,6 +62,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
     }
     Ok(Options {
         json,
+        help,
+        version,
         data_dir,
         backend_override,
         positionals,
@@ -102,8 +110,15 @@ fn output(json_mode: bool, value: Value, human: impl FnOnce(&Value) -> String) {
 }
 
 fn run_impl(options: Options) -> Result<(), String> {
-    let dir = &options.data_dir;
-    let config = AppConfig::load(dir).map_err(|e| e.to_string())?;
+    if options.help {
+        println!("{HELP}");
+        return Ok(());
+    }
+    if options.version {
+        println!("Audinium {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
     let command = options
         .positionals
         .first()
@@ -115,10 +130,21 @@ fn run_impl(options: Options) -> Result<(), String> {
         &[]
     };
 
-    if command == "help" || command == "--help" {
+    if command == "help" {
         println!("{HELP}");
         return Ok(());
     }
+    if command == "list"
+        && !matches!(
+            rest.first().map(|s| s.as_str()).unwrap_or("all"),
+            "devices" | "sessions" | "apps" | "routes" | "all"
+        )
+    {
+        return Err("usage: audinium list [devices|sessions|routes|all]".into());
+    }
+
+    let dir = &options.data_dir;
+    let config = AppConfig::load(dir).map_err(|e| e.to_string())?;
 
     // Commands that do not need an audio backend.
     match command {
@@ -130,6 +156,7 @@ fn run_impl(options: Options) -> Result<(), String> {
     let backend_name = options
         .backend_override
         .clone()
+        .or_else(|| std::env::var(audio_engine::BACKEND_ENV).ok())
         .unwrap_or_else(|| config.backend.as_str().to_string());
     let backend = make_backend(&backend_name).map_err(|e| e.to_string())?;
     let journal_dir = dir.join("journal");
@@ -252,7 +279,7 @@ fn run_impl(options: Options) -> Result<(), String> {
                 updated.routes.retain(|r| !r.app.matches(&route.app));
                 updated.routes.push(route);
             }
-            let _ = updated.save(dir);
+            updated.save(dir).map_err(|e| e.to_string())?;
             let _ = log.append(
                 LogLevel::Info,
                 "cli",
@@ -283,7 +310,7 @@ fn run_impl(options: Options) -> Result<(), String> {
                     profile.routes.retain(|r| !r.app.matches(&app));
                 }
             }
-            let _ = updated.save(dir);
+            updated.save(dir).map_err(|e| e.to_string())?;
             output(options.json, json!({ "ok": true, "app": app }), |_| {
                 format!("Cleared route for {exe}")
             });
@@ -466,7 +493,7 @@ fn run_config(json_mode: bool, dir: &Path, rest: &[String]) -> Result<(), String
 const HELP: &str = "\
 Audinium CLI
 
-Usage: audinium [--json] [--data-dir <dir>] [--backend <name>] <command> [args]
+Usage: audinium [-h|--help] [-V|--version] [--json] [--data-dir <dir>] [--backend <name>] <command> [args]
 
 Commands:
   list [devices|sessions|routes|all]   List devices, app sessions, and active routes
@@ -487,9 +514,11 @@ Commands:
   help                                 Show this help
 
 Options:
+  -h, --help        Show this help
+  -V, --version     Show version
   --json            Machine-readable output
-  --data-dir <dir>  Use a specific config/data folder (default %LOCALAPPDATA%\\Audinium)
-  --backend <name>  Override backend: capture_render, policy_config, mock
+  --data-dir <dir>  Data folder (default %LOCALAPPDATA%\\Audinium; env AUDINIUM_DATA_DIR)
+  --backend <name>  Override backend: capture_render, policy_config, mock (env AUDINIUM_BACKEND)
 
 Exit codes: 0 success, 1 error, 2 usage error";
 

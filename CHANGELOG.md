@@ -48,6 +48,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - Tag builds are staged as GitHub prereleases; configured Windows signing now covers and verifies the app, watchdog, and installer before checksums are generated.
 
+### CLI and packaging
+
+- The native CLI now supports `--help`/`--version`, validates list selectors, honors `AUDINIUM_BACKEND`, and reports route-save failures.
+- Added a Windows x64 Python wheel that bundles the native CLI and a manually triggered PyPI Trusted Publishing workflow. The first PyPI upload is pending publisher configuration and release verification.
+
 ### UI
 
 - Removed deprecated Svelte class/constant syntax and addressed the Diagnostics tablist focus warning.
