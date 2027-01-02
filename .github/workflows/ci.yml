@@ -36,6 +36,12 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Build watchdog sidecar binary
+        run: cargo build --locked --release -p watchdog --bin audinium-watchdog
+
+      - name: Prepare watchdog sidecar
+        run: node scripts/prepare-sidecar.mjs
+
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
 

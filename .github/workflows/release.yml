@@ -27,11 +27,14 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build workspace release binaries
-        run: cargo build --workspace --release
+      - name: Build watchdog sidecar binary
+        run: cargo build --locked --release -p watchdog --bin audinium-watchdog
 
       - name: Prepare watchdog sidecar
         run: node scripts/prepare-sidecar.mjs
+
+      - name: Build workspace release binaries
+        run: cargo build --workspace --release
 
       - name: Sign app and watchdog binaries before bundling
         if: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 != '' }}

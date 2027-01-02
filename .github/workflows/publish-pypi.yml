@@ -35,6 +35,12 @@ jobs:
       - name: Test Python launcher
         run: python -m unittest discover -s python/tests -p "test_*.py" -v
 
+      - name: Build watchdog sidecar binary
+        run: cargo build --locked --release -p watchdog --bin audinium-watchdog
+
+      - name: Prepare watchdog sidecar
+        run: node scripts/prepare-sidecar.mjs
+
       - name: Test native CLI
         run: cargo test --locked -p audinium --test cli
 
