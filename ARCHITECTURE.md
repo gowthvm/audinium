@@ -25,6 +25,8 @@ All dependencies must be compatible with the MIT license.
 | `tauri` | 2.x | MIT OR Apache-2.0 | Desktop shell |
 | `tauri-build` | 2.x | MIT OR Apache-2.0 | Tauri build script |
 | `zip` | 2.x | MIT | Diagnostic bundle archive |
+| `base64` | 0.23.x | MIT OR Apache-2.0 | Encode extracted app icons as data URLs for the UI |
+| `image` | 0.25.x | MIT OR Apache-2.0 | Decode/re-encode extracted executable icons to PNG |
 
 ### Frontend / tooling
 | Package | Version | License | Why |
@@ -42,5 +44,14 @@ All dependencies must be compatible with the MIT license.
 | `globals` | 15.x | MIT | Browser globals for ESLint |
 | `@tauri-apps/api` | 2.x | MIT OR Apache-2.0 | Tauri frontend API |
 | `@tauri-apps/cli` | 2.x | MIT OR Apache-2.0 | Tauri dev/build commands |
+| `@fontsource-variable/geist` | 6.x | SIL OFL-1.1 | Locally bundled interface, body, and heading font |
+| `@fontsource/jetbrains-mono` | 6.x | SIL OFL-1.1 | Locally bundled code and technical-data font |
+
+### Python packaging (build time only)
+| Package | Version | License | Why |
+|---|---|---|---|
+| `build` | 1.6.1 | MIT | Build the Windows x64 wheel in CI and local packaging |
+| `setuptools` | >=75 | MIT | PEP 517 build backend and Python package metadata |
+| `wheel` | >=0.45 | MIT | Build the Windows x64 wheel containing the native CLI |
 
 No analytics, telemetry, or network libraries are approved.
